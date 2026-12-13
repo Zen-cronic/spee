@@ -62,6 +62,13 @@ describe("connector sync", () => {
     expect(toPacket({ date: "13/12/2026", french: "b", source: { text: "a" } }, true)).toBeNull();
   });
 
+  it("reads the hub's lesson view: key, said, lang, sourceNote, vocab and structure {name, explain}", () => {
+    const view = { key: "u:1", cardId: "LESSON:u:1", date: "2026-12-11", lang: "fr", sourceNote: "Said in French in class on Thursday", said: "Je suis allé au magasin hier.", french: "Je suis allé au magasin hier.", label: "Suggestion", vocab: [{ fr: "le magasin", en: "the shop" }], structure: { name: "Passé composé with être", explain: "Aller takes être." }, drill: "Je suis allé au magasin hier.", changes: [], context: [{ who: "Someone", verb: "asked", text: "Tu as fait quoi hier ?" }], synthetic: false };
+    const p = toPacket(view, false)!;
+    expect(p).toMatchObject({ id: "u:1", date: "2026-12-11", source: { text: view.said, lang: "fr", where: view.sourceNote }, french: view.french, vocabulary: [{ fr: "le magasin", en: "the shop" }], structure: "Passé composé with être: Aller takes être.", drill: view.drill });
+    expect(p.context).toBeUndefined();
+    expect(toPacket(view, true)!.context).toEqual([{ who: "Someone", text: "Tu as fait quoi hier ?" }]);
+  });
   it("fails clearly when the hub is not running", async () => {
     await expect(collect(new HubClient("http://127.0.0.1:9", { timeoutMs: 500 }))).rejects.toThrow(/answered 0/);
   });

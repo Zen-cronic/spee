@@ -138,8 +138,20 @@ export function drillOf(c: CardView): DrillSummary {
 }
 
 // One lesson packet from GET /api/lessons. Context lines only when `contextOn`.
-export function toPacket(p: any, contextOn: boolean): LessonPacket | null {
-  if (!p || typeof p !== "object" || !isDate(p.date) || typeof p.french !== "string" || typeof p.source?.text !== "string") return null;
+// The hub's lesson view (src/lessons/store.ts packetView) has key, said, lang, sourceNote, vocab and
+// structure {name, explain}; the older shape (id, source {text, lang, where}, vocabulary) is still read.
+export function toPacket(raw: any, contextOn: boolean): LessonPacket | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = typeof raw.said === "string" && !raw.source
+    ? {
+        ...raw,
+        id: raw.id ?? raw.key,
+        source: { text: raw.said, lang: raw.lang, ...(raw.sourceNote ? { where: raw.sourceNote } : {}) },
+        vocabulary: raw.vocabulary ?? raw.vocab,
+        structure: raw.structure && typeof raw.structure === "object" ? [raw.structure.name, raw.structure.explain].filter(Boolean).join(": ") : raw.structure,
+      }
+    : raw;
+  if (!isDate(p.date) || typeof p.french !== "string" || typeof p.source?.text !== "string") return null;
   const lang = p.source.lang === "fr" ? "fr" : "en";
   const context = contextOn && Array.isArray(p.context) ? p.context.slice(0, LIMITS.contextLinesPerPacket).map((c: any) => ({ who: cut(c.who ?? "someone else", LIMITS.shortText), text: cut(c.text) })) : undefined;
   return {
@@ -181,7 +193,8 @@ export async function collect(hub: HubGet, o: CollectOptions = {}): Promise<Sync
     get<any>("/api/lessons"),
   ]);
   if (!week) throw new Error("the hub has no /api/stats: is it running?");
-  const hubContext = lessons?.settings?.conversationContext === true;
+  // The hub reports the setting as context: "on" | "off" (older shape: settings.conversationContext).
+  const hubContext = lessons?.context === "on" || lessons?.settings?.conversationContext === true;
   const contextOn = hubContext && o.allowContext !== false;
   const contextDays = Math.min(LIMITS.maxContextDays, Math.max(1, Math.round(Number(lessons?.settings?.contextDays) || LIMITS.maxContextDays)));
   const synthetic = [week, all, settings, transfer, recaps, french, lessons].some((x: any) => x?.synthetic === true);
