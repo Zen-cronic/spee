@@ -1,0 +1,26 @@
+{
+  "kind": "transfer",
+  "registered_at": "2026-12-13T16:40:48.000Z",
+  "registered_local": "2026-12-13 11:40 EST",
+  "lang": "fr",
+  "basis": "Written before any French drill attempt existed. Measured on 2026-12-13 over the wearer's French lines since 2026-10-23 (about 4,100 French words): French fillers about 3 per 100 French words (Bee writes euh as um or uh), English words in French about 3 per 100 (partly Bee mishearing French), starting over about 3 per 100, unsure words under 1 per 100 (too rare to measure). Drilled: French fillers and English words in French, the two most frequent. Control: starting over in French, which the French lessons never drill, so a change in it measures general drift.",
+  "drilled": [
+    {
+      "habit": "fr:fillers",
+      "why": "the most frequent French habit: euh, ben, bah, genre, du coup, en fait, tu vois, voilà"
+    },
+    {
+      "habit": "fr:english",
+      "why": "English words dropped into French, the habit the French lessons target directly"
+    }
+  ],
+  "control": [
+    {
+      "habit": "fr:restart",
+      "why": "never drilled: separates drill transfer from general drift in French"
+    }
+  ],
+  "min_words_per_period": 400,
+  "cutover_rule": "drilled habit: the earliest Bee-verified (counted) French drill attempt on it. Control: the earliest drill of any drilled habit. Counted on the wearer's French lines in Bee conversations; drill attempts and voice notes never count.",
+  "note": "Can still be changed until the earliest French drill attempt; do not edit after it. A habit drilled but not listed here is never reported as drilled; drilling the control habit invalidates it."
+}

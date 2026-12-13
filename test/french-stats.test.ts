@@ -77,3 +77,14 @@ describe("French before/after", () => {
     expect(r.beforeAfter?.habits.map((h) => h.verdict)).toEqual(["not drilled yet", "not drilled yet"]);
   });
 });
+
+describe("French pre-registration file", () => {
+  it("registers French keys only, with a control that is never drilled", async () => {
+    const { loadPrereg } = await import("../src/hub/stats.js");
+    const p = loadPrereg("prereg/transfer-fr.json");
+    expect(p.lang).toBe("fr");
+    expect([...p.drilled, ...p.control].every((h) => h.habit.startsWith("fr:"))).toBe(true);
+    expect(p.control.map((h) => h.habit)).not.toContain(p.drilled[0]!.habit);
+    expect(p.min_words_per_period).toBe(400);
+  });
+});
