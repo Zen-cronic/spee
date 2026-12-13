@@ -1,6 +1,8 @@
 # Spee: a speaking coach on Bee
 
-Watch the 3-minute demo: [youtu.be/CN0ZML0aY7w](https://youtu.be/CN0ZML0aY7w)
+**1st in the Bee Track** at the Build, Ship, Shape: Amazon Developer Hackathon (December 2026). The entry on Devpost: [devpost.com/software/spee](https://devpost.com/software/spee)
+
+Watch the demo (2:58): [youtu.be/CN0ZML0aY7w](https://youtu.be/CN0ZML0aY7w)
 
 English is my second language, and my work language. Videos, courses and workshops help, but what helps most is feedback while I speak, and I never had it. In my real stand-up on October 19, about one word in ten was a filler, and Bee counted 11 unsure words, such as "I think" (`docs/instrument-check.md`). Nobody had told me.
 
