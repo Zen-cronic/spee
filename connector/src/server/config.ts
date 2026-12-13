@@ -1,6 +1,6 @@
 // Runtime configuration, from the Lambda environment (set by the CDK stack). No secrets in here:
-// the Cognito app client is public (PKCE), and the connector's own tokens are random values stored
-// as hashes.
+// the Cognito app client is public (PKCE), the connector's own tokens are random values stored as
+// hashes, and the Alexa client's secret is only named here (it is read from SSM at run time).
 
 export interface Config {
   issuer: string; // the API base URL, no trailing slash; also the MCP resource's origin
@@ -18,6 +18,14 @@ export interface Config {
   codeTtlSec: number;
   txnTtlSec: number;
   rate: { toolsPerMin: number; syncPerMin: number; authPerMin: number };
+  alexa: {
+    // The Alexa skill's account-linking client ("spee-alexa"), a confidential client: its secret lives
+    // in SSM Parameter Store (SecureString) under this name and is read by the Lambda, never set in
+    // its environment. null: account linking for Alexa is off.
+    clientSecretParam: string | null;
+    vendorId: string | null; // pins Alexa's redirect URLs to this developer account, when set
+    refreshTtlSec: number; // longer than the others: Alexa refreshes only when the skill is used
+  };
 }
 
 export function configFromEnv(env: Record<string, string | undefined> = process.env): Config {
@@ -43,5 +51,10 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     codeTtlSec: 120,
     txnTtlSec: 600,
     rate: { toolsPerMin: 60, syncPerMin: 20, authPerMin: 30 },
+    alexa: {
+      clientSecretParam: env.ALEXA_CLIENT_SECRET_PARAM || null,
+      vendorId: env.ALEXA_VENDOR_ID && /^[A-Z0-9]{6,20}$/.test(env.ALEXA_VENDOR_ID) ? env.ALEXA_VENDOR_ID : null,
+      refreshTtlSec: 90 * 24 * 3600,
+    },
   };
 }

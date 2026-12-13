@@ -127,6 +127,7 @@ export interface LessonPacket {
   drill: string; // the say-it-out-loud line
   due?: string; // YYYY-MM-DD next review, when the packet is in the deck
   suggestion: boolean; // true: the French was drafted by a model
+  cardId?: string; // the hub's drill card for this packet, when it has one (Alexa attempts name it)
   // Other speakers' lines next to the learner's line. Only when the hub's "conversation context"
   // setting is on; already scrubbed (a role, never a name). The server drops them otherwise.
   context?: { who: string; text: string }[];
@@ -157,6 +158,29 @@ export interface SyncResult {
   stored: Record<string, number>;
   droppedContextLines: number;
 }
+
+// A drill line said to Alexa. Alexa's own hearing is kept only as a preview: Bee's transcript is
+// what grades it, when the hub next syncs (it pulls these, has Bee check them, and sends results).
+export interface AlexaAttempt {
+  id: string;
+  cardId: string | null; // the hub card, when the line has one
+  kind: "lesson" | "drill";
+  target: string; // the line the learner was asked to say
+  heard: string; // what Alexa heard (a preview, never a grade); "" when Alexa caught no words
+  speechEndAt: number; // epoch ms, from Alexa's request timestamp
+  createdAt: string; // ISO
+}
+
+// What Bee made of one Alexa attempt, sent back by the hub. "not checked": Bee had no matching line
+// (not worn, not linked, or out of range), so the attempt does not count.
+export interface AttemptResult {
+  id: string;
+  status: "passed" | "not yet" | "not checked";
+  reason?: string; // a short spoken reason for "not yet", e.g. "a filler, um"
+  gradedAt: string; // ISO
+}
+
+export const ATTEMPT_LIMITS = { heard: 200, pendingDays: 7, resultDays: 30, perPull: 50, perMinute: 30 } as const;
 
 export const SYNC_KINDS = ["habits", "beforeAfter", "recaps", "drills", "packets"] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];

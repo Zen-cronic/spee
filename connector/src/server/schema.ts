@@ -2,7 +2,7 @@
 // and arrays, so a payload can never carry more than the shared types describe. The `satisfies`
 // checks at the bottom fail the typecheck when this drifts from shared/types.ts.
 import { z } from "zod";
-import { LIMITS, SYNC_SCHEMA_VERSION, type SyncPayload } from "../shared/types.js";
+import { ATTEMPT_LIMITS, LIMITS, SYNC_SCHEMA_VERSION, type AttemptResult, type SyncPayload } from "../shared/types.js";
 
 const text = z.string().max(LIMITS.text);
 const short = z.string().max(LIMITS.shortText);
@@ -91,6 +91,7 @@ const packet = z.strictObject({
   drill: text,
   due: date.optional(),
   suggestion: z.boolean(),
+  cardId: id.optional(),
   context: z.array(z.strictObject({ who: short, text })).max(LIMITS.contextLinesPerPacket).optional(),
 });
 
@@ -113,6 +114,21 @@ export const syncPayloadSchema = z.strictObject({
   drills: z.strictObject({ cards: z.array(drill).max(LIMITS.drills), practice: z.strictObject({ attempts: count, counted: count, passed: count, unverified: count }).nullable() }).optional(),
   packets: z.array(packet).max(LIMITS.packets).optional(),
 });
+
+// POST /sync/v1/attempts/results: what Bee made of the Alexa attempts the hub pulled.
+export const attemptResultsSchema = z.strictObject({
+  results: z
+    .array(
+      z.strictObject({
+        id,
+        status: z.enum(["passed", "not yet", "not checked"]),
+        reason: short.optional(),
+        gradedAt: iso,
+      }),
+    )
+    .max(ATTEMPT_LIMITS.perPull),
+});
+export const _driftR = null as unknown as z.infer<typeof attemptResultsSchema>["results"][number] satisfies AttemptResult;
 
 // Drift checks both ways: the parsed type is a SyncPayload, and a SyncPayload parses.
 type Parsed = z.infer<typeof syncPayloadSchema>;

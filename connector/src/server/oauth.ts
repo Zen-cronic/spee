@@ -3,28 +3,33 @@
 //   - discovery: RFC 9728 protected-resource metadata, RFC 8414 / OIDC authorization-server metadata
 //     with code_challenge_methods_supported ["S256"];
 //   - clients: ChatGPT by Client ID Metadata Document (CIMD, allow-listed to chatgpt.com), optional
-//     dynamic registration (off by default), and the Spee hub as a predefined public client with a
-//     loopback redirect (RFC 8252);
+//     dynamic registration (off by default), the Spee hub as a predefined public client with a
+//     loopback redirect (RFC 8252), and the Alexa skill's account linking as a predefined
+//     confidential client ("spee-alexa": HTTP Basic client secret from SSM, PKCE S256, Alexa's
+//     redirect URLs only);
 //   - authorization code + PKCE S256 only; tokens bound to one resource (RFC 8707);
 //   - RFC 9207: `iss` on every authorization response, so ChatGPT can use its stable redirect URI.
 // Sign-in itself is Cognito's hosted page (idp.ts). Tokens are opaque and stored only as hashes.
 import type { Config } from "./config.js";
-import { newId, newPkce, newToken, PKCE_CHALLENGE, pkceOk, sha256 } from "./crypto.js";
+import { newId, newPkce, newToken, PKCE_CHALLENGE, pkceOk, safeEqual, sha256 } from "./crypto.js";
 import { oauthError, readParams, redirect, text } from "./http.js";
 import type { IdP } from "./idp.js";
 import { userPk, type Store } from "./store.js";
 
-export type Scope = "spee:read" | "spee:sync" | "offline_access";
-export const SCOPES: Scope[] = ["spee:read", "spee:sync", "offline_access"];
+export type Scope = "spee:read" | "spee:sync" | "spee:alexa" | "offline_access";
+export const SCOPES: Scope[] = ["spee:read", "spee:sync", "spee:alexa", "offline_access"];
 export const HUB_CLIENT_ID = "spee-hub";
+export const ALEXA_CLIENT_ID = "spee-alexa";
+export type Resource = "mcp" | "sync" | "alexa";
+const MAIN_SCOPE: Record<Resource, Scope> = { mcp: "spee:read", sync: "spee:sync", alexa: "spee:alexa" };
 
 export interface Client {
   id: string;
   name: string;
-  kind: "cimd" | "dcr" | "hub";
+  kind: "cimd" | "dcr" | "hub" | "alexa";
   redirectUris: string[] | null; // null: checked by pattern (the hub's loopback)
   scopes: Scope[]; // what this client may be granted
-  resource: "mcp" | "sync"; // the one resource it may get tokens for
+  resource: Resource; // the one resource it may get tokens for
 }
 
 export interface TokenInfo {
@@ -40,20 +45,24 @@ export interface OAuthDeps {
   idp: IdP;
   fetchFn?: typeof fetch;
   now?: () => number; // ms
+  alexaSecret?: () => Promise<string | null>; // the spee-alexa client secret (SSM); null: Alexa linking off
 }
 
 const CIMD_URL = /^https:\/\/chatgpt\.com\/oauth\/(?:[A-Za-z0-9_-]{1,100}\/)?client\.json$/;
 const CHATGPT_REDIRECT = /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]{1,100})$/;
 const LOOPBACK_REDIRECT = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d{2,5})\/callback$/;
+// Alexa's account-linking redirect URLs (Alexa app in North America, Europe and Japan), each ending
+// in the skill developer's vendor id.
+const ALEXA_REDIRECT = /^https:\/\/(?:pitangui\.amazon\.com|layla\.amazon\.com|alexa\.amazon\.co\.jp)\/api\/skill\/link\/([A-Z0-9]{6,20})$/;
 const STATE = /^[\x21-\x7e]{1,512}$/;
 
-export const resourceUrl = (cfg: Config, r: Client["resource"]) => (r === "mcp" ? cfg.resource : `${cfg.issuer}/sync`);
+export const resourceUrl = (cfg: Config, r: Resource) => (r === "mcp" ? cfg.resource : `${cfg.issuer}/${r}`);
 
-export function protectedResourceMetadata(cfg: Config, r: Client["resource"]) {
+export function protectedResourceMetadata(cfg: Config, r: "mcp" | "sync") {
   return {
     resource: resourceUrl(cfg, r),
     authorization_servers: [cfg.issuer],
-    scopes_supported: r === "mcp" ? ["spee:read"] : ["spee:sync"],
+    scopes_supported: [MAIN_SCOPE[r]],
     bearer_methods_supported: ["header"],
     resource_name: r === "mcp" ? "Spee (read-only)" : "Spee sync",
   };
@@ -69,7 +78,7 @@ export function authorizationServerMetadata(cfg: Config) {
     response_modes_supported: ["query"],
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none"],
+    token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
     scopes_supported: SCOPES,
@@ -78,7 +87,7 @@ export function authorizationServerMetadata(cfg: Config) {
 }
 
 // The WWW-Authenticate challenge for a request without a valid token.
-export function challenge(cfg: Config, r: Client["resource"], error?: "invalid_token" | "insufficient_scope") {
+export function challenge(cfg: Config, r: "mcp" | "sync", error?: "invalid_token" | "insufficient_scope") {
   const scope = r === "mcp" ? "spee:read" : "spee:sync";
   return `Bearer resource_metadata="${cfg.issuer}/.well-known/oauth-protected-resource${r === "mcp" ? "/mcp" : "/sync"}", scope="${scope}"${error ? `, error="${error}"` : ""}`;
 }
@@ -96,6 +105,12 @@ export class OAuth {
   async resolveClient(clientId: string, redirectUri: string): Promise<Client | null> {
     if (clientId === HUB_CLIENT_ID) {
       return LOOPBACK_REDIRECT.test(redirectUri) ? { id: HUB_CLIENT_ID, name: "Spee hub", kind: "hub", redirectUris: null, scopes: ["spee:sync", "offline_access"], resource: "sync" } : null;
+    }
+    if (clientId === ALEXA_CLIENT_ID) {
+      if (!this.cfg.alexa.clientSecretParam || !this.d.alexaSecret) return null;
+      const m = ALEXA_REDIRECT.exec(redirectUri);
+      if (!m || (this.cfg.alexa.vendorId && m[1] !== this.cfg.alexa.vendorId)) return null;
+      return { id: ALEXA_CLIENT_ID, name: "Alexa", kind: "alexa", redirectUris: null, scopes: ["spee:alexa", "offline_access"], resource: "alexa" };
     }
     if (CIMD_URL.test(clientId)) {
       const doc = await this.cimd(clientId);
@@ -134,7 +149,7 @@ export class OAuth {
   private grantScopes(client: Client, requested: string | null): Scope[] {
     const asked = (requested ?? "").split(/\s+/).filter(Boolean);
     const granted = (asked.length ? asked : client.scopes).filter((s): s is Scope => (client.scopes as string[]).includes(s));
-    const main = client.resource === "mcp" ? "spee:read" : "spee:sync";
+    const main = MAIN_SCOPE[client.resource];
     // A client that asked only for offline_access (or for scopes it may not have) still gets its one main scope.
     return [...new Set<Scope>([main, ...granted])];
   }
@@ -229,7 +244,7 @@ export class OAuth {
     const ah = sha256(access);
     const rh = sha256(refresh);
     const aExp = this.sec() + this.cfg.accessTtlSec;
-    const rExp = this.sec() + this.cfg.refreshTtlSec;
+    const rExp = this.sec() + (info.clientId === ALEXA_CLIENT_ID ? this.cfg.alexa.refreshTtlSec : this.cfg.refreshTtlSec);
     const pk = userPk(info.userId);
     await this.d.store.putMany([
       { pk: `TOKEN#${ah}`, sk: "TOKEN", kind: "access", ...info, expiresAt: aExp },
@@ -248,7 +263,29 @@ export class OAuth {
     } catch {
       return oauthError(400, "invalid_request", "unreadable body");
     }
-    const clientId = p.get("client_id") ?? "";
+    // Client authentication: HTTP Basic (RFC 6749 2.3.1, form-encoded id and secret) or the body.
+    // Only the confidential Alexa client has a secret; the others are public clients with PKCE.
+    let clientId = p.get("client_id") ?? "";
+    let secret = p.get("client_secret");
+    const basic = /^Basic ([A-Za-z0-9+/=]{4,1024})$/.exec(req.headers.get("authorization") ?? "");
+    if (basic) {
+      const raw = Buffer.from(basic[1]!, "base64").toString("utf8");
+      const i = raw.indexOf(":");
+      if (i < 0) return oauthError(401, "invalid_client", "bad client credentials", { "www-authenticate": 'Basic realm="spee"' });
+      let id: string;
+      try {
+        id = decodeURIComponent(raw.slice(0, i).replace(/\+/g, " "));
+        secret = decodeURIComponent(raw.slice(i + 1).replace(/\+/g, " "));
+      } catch {
+        return oauthError(401, "invalid_client", "bad client credentials", { "www-authenticate": 'Basic realm="spee"' });
+      }
+      if (clientId && clientId !== id) return oauthError(400, "invalid_request", "two different client ids");
+      clientId = id;
+    }
+    if (clientId === ALEXA_CLIENT_ID) {
+      const want = this.cfg.alexa.clientSecretParam && this.d.alexaSecret ? await this.d.alexaSecret() : null;
+      if (!want || !secret || !safeEqual(sha256(secret), sha256(want))) return oauthError(401, "invalid_client", "client authentication failed", basic ? { "www-authenticate": 'Basic realm="spee"' } : {});
+    }
     const grant = p.get("grant_type");
     if (grant === "authorization_code") {
       const code = p.get("code") ?? "";
@@ -305,14 +342,14 @@ export class OAuth {
   }
 
   // The bearer check for /mcp and /sync. null: no valid token for this resource and scope.
-  async verify(authorization: string | null, r: Client["resource"]): Promise<TokenInfo | null> {
+  async verify(authorization: string | null, r: Resource): Promise<TokenInfo | null> {
     const m = /^Bearer (spa_[A-Za-z0-9_-]{20,80})$/.exec(authorization ?? "");
     if (!m) return null;
     const t = await this.d.store.get(`TOKEN#${sha256(m[1]!)}`, "TOKEN");
     if (!t || t.kind !== "access") return null;
     if (t.resource !== resourceUrl(this.cfg, r)) return null;
     const scope = t.scope as Scope[];
-    if (!scope.includes(r === "mcp" ? "spee:read" : "spee:sync")) return null;
+    if (!scope.includes(MAIN_SCOPE[r])) return null;
     return { userId: String(t.userId), clientId: String(t.clientId), scope, resource: String(t.resource) };
   }
 }

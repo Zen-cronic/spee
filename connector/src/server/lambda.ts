@@ -5,10 +5,12 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "
 import { createApp, SOURCE_IP_HEADER } from "./app.js";
 import { configFromEnv } from "./config.js";
 import { CognitoIdP } from "./idp.js";
+import { ssmSecret } from "./secret.js";
 import { DynamoStore } from "./store.js";
 
 const cfg = configFromEnv();
-const handle = createApp({ cfg, store: new DynamoStore(cfg.tableName), idp: new CognitoIdP(cfg.cognito), log: (e) => console.log(JSON.stringify(e)) });
+const alexaSecret = cfg.alexa.clientSecretParam ? ssmSecret(cfg.alexa.clientSecretParam) : undefined;
+const handle = createApp({ cfg, store: new DynamoStore(cfg.tableName), idp: new CognitoIdP(cfg.cognito), log: (e) => console.log(JSON.stringify(e)), alexaSecret });
 
 export function toRequest(event: APIGatewayProxyEventV2, issuer: string): Request {
   const headers = new Headers();

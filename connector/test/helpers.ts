@@ -11,6 +11,9 @@ export const ISSUER = "https://abc123.execute-api.us-east-1.amazonaws.com";
 export const CHATGPT_CLIENT = "https://chatgpt.com/oauth/client.json";
 export const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
 export const HUB_REDIRECT = "http://127.0.0.1:53682/callback";
+export const ALEXA_REDIRECT = "https://pitangui.amazon.com/api/skill/link/M2SPEETEST01";
+export const ALEXA_SECRET = "test-only-alexa-client-secret-0123456789";
+export const basicAuth = (id: string, secret: string) => `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}`;
 
 export const USERS: Record<string, SignedIn> = {
   a: { sub: "11111111-aaaa-4aaa-8aaa-111111111111", username: "11111111-aaaa-4aaa-8aaa-111111111111" },
@@ -29,6 +32,7 @@ export function testConfig(over: Partial<Config> = {}): Config {
     codeTtlSec: 120,
     txnTtlSec: 600,
     rate: { toolsPerMin: 60, syncPerMin: 20, authPerMin: 1000 },
+    alexa: { clientSecretParam: "/test/alexa-secret", vendorId: null, refreshTtlSec: 90 * 24 * 3600 },
     ...over,
   };
 }
@@ -64,24 +68,26 @@ export function fakeFetch(docs: Record<string, unknown> = { [CHATGPT_CLIENT]: ch
   }) as typeof fetch;
 }
 
-export function makeApp(over: { cfg?: Partial<Config>; now?: () => number; fetchFn?: typeof fetch } = {}) {
+export function makeApp(over: { cfg?: Partial<Config>; now?: () => number; fetchFn?: typeof fetch; alexaSecret?: string | null } = {}) {
   const store = new MemoryStore(over.now);
   const idp = new FakeIdP();
   const cfg = testConfig(over.cfg);
   const logs: Record<string, unknown>[] = [];
-  const handle = createApp({ cfg, store, idp, fetchFn: over.fetchFn ?? fakeFetch(), now: over.now, log: (e) => logs.push(e) });
+  const secret = over.alexaSecret === undefined ? ALEXA_SECRET : over.alexaSecret;
+  const handle = createApp({ cfg, store, idp, fetchFn: over.fetchFn ?? fakeFetch(), now: over.now, log: (e) => logs.push(e), alexaSecret: async () => secret });
   const call = (path: string, init: RequestInit = {}) => handle(new Request(`${ISSUER}${path}`, init));
   return { store, idp, cfg, handle, call, logs };
 }
 
 type App = ReturnType<typeof makeApp>;
 
-export async function signIn(app: App, user: keyof typeof USERS, client: "chatgpt" | "hub" = "chatgpt") {
+export async function signIn(app: App, user: keyof typeof USERS, client: "chatgpt" | "hub" | "alexa" = "chatgpt") {
   const pkce = newPkce();
-  const clientId = client === "chatgpt" ? CHATGPT_CLIENT : "spee-hub";
-  const redirectUri = client === "chatgpt" ? CHATGPT_REDIRECT : HUB_REDIRECT;
-  const resource = client === "chatgpt" ? `${ISSUER}/mcp` : `${ISSUER}/sync`;
-  const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, code_challenge: pkce.challenge, code_challenge_method: "S256", state: "st-1", resource, scope: client === "chatgpt" ? "spee:read offline_access" : "spee:sync offline_access" });
+  const clientId = client === "chatgpt" ? CHATGPT_CLIENT : client === "hub" ? "spee-hub" : "spee-alexa";
+  const redirectUri = client === "chatgpt" ? CHATGPT_REDIRECT : client === "hub" ? HUB_REDIRECT : ALEXA_REDIRECT;
+  const resource = client === "chatgpt" ? `${ISSUER}/mcp` : client === "hub" ? `${ISSUER}/sync` : null; // Alexa sends no resource
+  const scope = client === "chatgpt" ? "spee:read offline_access" : client === "hub" ? "spee:sync offline_access" : "spee:alexa";
+  const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, code_challenge: pkce.challenge, code_challenge_method: "S256", state: "st-1", scope, ...(resource ? { resource } : {}) });
   const a = await app.call(`/oauth/authorize?${q}`);
   if (a.status !== 302) throw new Error(`authorize ${a.status}: ${await a.text()}`);
   const up = new URL(a.headers.get("location")!);
@@ -89,7 +95,10 @@ export async function signIn(app: App, user: keyof typeof USERS, client: "chatgp
   if (cb.status !== 302) throw new Error(`callback ${cb.status}: ${await cb.text()}`);
   const back = new URL(cb.headers.get("location")!);
   const code = back.searchParams.get("code")!;
-  const t = await app.call("/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, code, redirect_uri: redirectUri, code_verifier: pkce.verifier, resource }) });
+  // Alexa authenticates with HTTP Basic (the scheme its account linking recommends) and no client_id in the body.
+  const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", ...(client === "alexa" ? { authorization: basicAuth(clientId, ALEXA_SECRET) } : {}) };
+  const form = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: pkce.verifier, ...(client === "alexa" ? {} : { client_id: clientId }), ...(resource ? { resource } : {}) });
+  const t = await app.call("/oauth/token", { method: "POST", headers, body: form });
   const body = (await t.json()) as { access_token: string; refresh_token: string; scope: string };
   if (t.status !== 200) throw new Error(`token ${t.status}: ${JSON.stringify(body)}`);
   return { ...body, back, clientId };

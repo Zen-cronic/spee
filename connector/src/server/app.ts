@@ -6,18 +6,24 @@
 //   GET  /oauth/authorize   GET /oauth/callback   POST /oauth/token   POST /oauth/register (DCR, off)
 //   POST /mcp               read-only MCP tools (Streamable HTTP, stateless, JSON responses)
 //   GET|PUT|DELETE /sync/v1 the hub's push, its status, and delete-my-data
+//   GET  /sync/v1/attempts          the hub pulls the drill lines said to Alexa, for Bee to grade
+//   POST /sync/v1/attempts/results  and sends back what Bee made of them
+//
+// The Alexa skill itself is a second Lambda behind an Alexa Skills Kit trigger (src/server/alexa/),
+// not a route here; this function only issues its account-linking tokens.
 //
 // Every /mcp and /sync request needs a bearer token for that resource; the user id comes from the
 // token and nowhere else.
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { LIMITS } from "../shared/types.js";
+import { ATTEMPT_LIMITS, LIMITS } from "../shared/types.js";
+import { pendingAttempts, saveResults } from "./attempts.js";
 import type { Config } from "./config.js";
 import { deleteAll, getProfile, listDrills, listPackets, listRecaps, writeSync } from "./data.js";
 import { sha256 } from "./crypto.js";
 import { BodyTooLarge, json, readBody, text } from "./http.js";
 import type { IdP } from "./idp.js";
 import { authorizationServerMetadata, challenge, OAuth, protectedResourceMetadata } from "./oauth.js";
-import { syncPayloadSchema } from "./schema.js";
+import { attemptResultsSchema, syncPayloadSchema } from "./schema.js";
 import type { Store } from "./store.js";
 import { buildMcpServer } from "./tools.js";
 
@@ -28,13 +34,14 @@ export interface AppDeps {
   fetchFn?: typeof fetch;
   now?: () => number;
   log?: (event: Record<string, unknown>) => void;
+  alexaSecret?: () => Promise<string | null>;
 }
 
 // The client address, as the Lambda adapter sets it from API Gateway (never a client header).
 export const SOURCE_IP_HEADER = "x-spee-source-ip";
 
 export function createApp(d: AppDeps) {
-  const oauth = new OAuth({ cfg: d.cfg, store: d.store, idp: d.idp, fetchFn: d.fetchFn, now: d.now });
+  const oauth = new OAuth({ cfg: d.cfg, store: d.store, idp: d.idp, fetchFn: d.fetchFn, now: d.now, alexaSecret: d.alexaSecret });
   const now = () => (d.now ? d.now() : Date.now());
   const log = d.log ?? (() => {});
 
@@ -79,6 +86,26 @@ export function createApp(d: AppDeps) {
       } finally {
         void transport.close().catch(() => undefined);
       }
+    }
+
+    if (path === "/sync/v1/attempts" || path === "/sync/v1/attempts/results") {
+      const who = await oauth.verify(req.headers.get("authorization"), "sync");
+      if (!who) return unauthorized("sync");
+      if (await limited(`sync:${sha256(who.userId).slice(0, 16)}`, d.cfg.rate.syncPerMin)) return tooMany();
+      if (method === "GET" && path === "/sync/v1/attempts") return json(200, { attempts: await pendingAttempts(d.store, who.userId) });
+      if (method === "POST" && path === "/sync/v1/attempts/results") {
+        let body: unknown;
+        try {
+          body = JSON.parse(await readBody(req, 64 * 1024));
+        } catch (e) {
+          if (e instanceof BodyTooLarge) return json(413, { error: "too_large" });
+          return json(400, { error: "bad_json", message: "the body is not JSON" });
+        }
+        const parsed = attemptResultsSchema.safeParse(body);
+        if (!parsed.success) return json(400, { error: "invalid_payload", issues: parsed.error.issues.slice(0, 10).map((i) => ({ path: i.path.join("."), code: i.code, message: i.message })) });
+        return json(200, { ok: true, ...(await saveResults(d.store, who.userId, parsed.data.results.slice(0, ATTEMPT_LIMITS.perPull), now())) });
+      }
+      return json(405, { error: "method_not_allowed" });
     }
 
     if (path === "/sync/v1") {

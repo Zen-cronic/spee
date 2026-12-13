@@ -16,7 +16,7 @@ describe("discovery", () => {
       const m = (await (await app.call(path)).json()) as Record<string, unknown>;
       expect(m.issuer).toBe(ISSUER);
       expect(m.code_challenge_methods_supported).toEqual(["S256"]);
-      expect(m.token_endpoint_auth_methods_supported).toEqual(["none"]);
+      expect((m.token_endpoint_auth_methods_supported as string[])[0]).toBe("none"); // "none" leads (public clients); the secret methods are for the Alexa client only
       expect(m.client_id_metadata_document_supported).toBe(true);
       expect(m.authorization_response_iss_parameter_supported).toBe(true);
       expect(m.registration_endpoint).toBeUndefined(); // DCR is off by default
