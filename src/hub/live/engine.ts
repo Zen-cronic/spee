@@ -5,30 +5,35 @@
 //     -> wrist (wrist.ts) -> nudge.sent | nudge.skipped
 //   end of conversation (Bee leaves CAPTURING, 90 s idle, or a new uuid)
 //     -> conversation.ended -> recap (recap.ts; optional model phrasing) -> recap.ready -> wrist -> disk
+//   French lines: the same path with the fr-* rules (french.ts), and a French recap (frenchRecap.ts,
+//   plain code) on conversation.ended when at least a fifth of the wearer's words were French.
 //
 // The model observes and proposes; code decides. Rules and policy read numbers only, and the
 // optional model call (recap phrasing) runs off the request path. coachNow() is deterministic.
 //
 // PRIVACY. Wearer text stays in memory (the window); other speakers are word counts. Persisted
 // under <stateDir>/live/: recaps.json (the recap moment is <= 12 of the wearer's own words) and
-// nudges.json (generated text and numbers only).
+// nudges.json (generated text and numbers only), french-recaps.json (counts and fixed sentences).
 import { join } from "node:path";
 import { readJsonSafe, writeJsonAtomic } from "../atomic.js";
 import type { BeeConversationEvent, BeeLine } from "../bee.js";
-import type { CoachNow, ConversationEnded, LiveModeRequest, LiveModeResponse, LiveState, Nudge, NudgeSkipped, Recap, SequencedTopic } from "../contract.js";
+import type { CoachNow, ConversationEnded, FrenchRecap, LiveModeRequest, LiveModeResponse, LiveState, Nudge, NudgeSkipped, Recap, SequencedTopic } from "../contract.js";
 import type { CoachHub } from "../core.js";
 import { localDate } from "../../real/deck.js";
 import { habitNameOf, PER_100_GLOSS } from "../habitNames.js";
 import { firstSignalSentence } from "../stats.js";
 import { rewordRecapSetting, SETTING_NOUN, SETTING_WHERE, usualWhereNow, type LiveConversation, type SettingBaseline } from "../settings.js";
 import type { ConversationSetting, SettingTag } from "../contract.js";
-import { computeBaseline, type Baseline } from "./baseline.js";
+import { computeBaseline, frenchUsual, type Baseline } from "./baseline.js";
+import type { ClassSlot, FrenchSetting } from "../frenchStats.js";
+import { FR_LIVE_DEFAULTS, FR_RECAP_MIN_SHARE } from "./french.js";
+import { composeFrenchRecap } from "./frenchRecap.js";
 import { clockTime, LivePolicy, modeNarration } from "./policy.js";
 import type { Principles } from "./principles.js";
 import { composeRecap } from "./recap.js";
 import { phraseRecap, type PhraseFn } from "./recapPrompt.js";
 import { firing, nudgeText, windowThresholds } from "./rules.js";
-import { ConversationWindow, type Analysis, type RuleEvidence, type WinLine } from "./window.js";
+import { ConversationWindow, type Analysis, type RateBaseline, type RuleEvidence, type WinLine } from "./window.js";
 import type { Wrist } from "./wrist.js";
 import { maskOut } from "../mask.js";
 
@@ -55,6 +60,8 @@ export interface EngineOptions {
   phrase?: PhraseFn | null; // optional model phrasing of recaps (null: template only)
   loadState?: boolean; // live: reload earlier recaps from disk
   settings?: EngineSettings | null; // conversation settings (src/hub/settings.ts); absent: no setting on recaps
+  // French: the class schedule (COACH_FR_CLASS) and the wearer's setting marks, for the usual French.
+  french?: { classSlot?: ClassSlot; marks?: () => Record<string, FrenchSetting> } | null;
 }
 
 // What the engine asks of the conversation settings (src/hub/settings.ts SettingsBook).
@@ -81,13 +88,14 @@ export class LiveEngine {
   private baseline: Baseline;
   private baselineAt = 0;
   recaps: Recap[] = [];
+  frenchRecaps: FrenchRecap[] = [];
   nudges: Nudge[] = [];
   skips: NudgeSkipped[] = [];
-  readonly counters = { lines: 0, wearerLines: 0, conversations: 0, nudges: 0, skips: 0, recaps: 0, recapsSkipped: 0, llmAccepted: 0, llmRejected: 0 };
+  readonly counters = { lines: 0, wearerLines: 0, conversations: 0, nudges: 0, skips: 0, recaps: 0, recapsSkipped: 0, llmAccepted: 0, llmRejected: 0, frenchRecaps: 0 };
 
   constructor(private o: EngineOptions) {
     const th = o.principles.thresholds;
-    this.policy = new LivePolicy({ pace: o.pace, tz: o.hub.tz, fastRate: th.rate.fastRateNudge });
+    this.policy = new LivePolicy({ pace: o.pace, tz: o.hub.tz, fastRate: th.rate.fastRateNudge, french: (th.french ?? FR_LIVE_DEFAULTS).nudge });
     this.baseline = computeBaseline(o.hub, { wpm: o.baselineWpm, synthetic: o.demo });
     this.baselineAt = o.hub.clock();
     if (o.loadState && o.stateDir) this.load();
@@ -126,6 +134,8 @@ export class LiveEngine {
     const n = readJsonSafe<{ nudges?: Nudge[]; skips?: NudgeSkipped[] }>(join(d, "nudges.json"), () => ({}), warn);
     this.nudges = Array.isArray(n?.nudges) ? n.nudges : [];
     this.skips = Array.isArray(n?.skips) ? n.skips : [];
+    const f = readJsonSafe<{ recaps?: FrenchRecap[] }>(join(d, "french-recaps.json"), () => ({}), warn);
+    this.frenchRecaps = Array.isArray(f?.recaps) ? f.recaps : [];
   }
   private writeFailed = new Set<string>();
   private write(file: string, data: unknown) {
@@ -143,6 +153,10 @@ export class LiveEngine {
     this.recaps = this.recaps.slice(-KEEP_RECAPS);
     this.write("recaps.json", { dataLabel: this.o.hub.dataLabel, note: "live-coaching recaps: wearer metrics and one short wearer moment each; never other speakers' words", recaps: this.recaps });
   }
+  private saveFrenchRecaps() {
+    this.frenchRecaps = this.frenchRecaps.slice(-KEEP_RECAPS);
+    this.write("french-recaps.json", { dataLabel: this.o.hub.dataLabel, note: "French recaps: counts of the wearer's French habits and fixed sentences; never anyone's words", recaps: this.frenchRecaps });
+  }
   private saveEvents() {
     this.nudges = this.nudges.slice(-KEEP_EVENTS);
     this.skips = this.skips.slice(-KEEP_EVENTS);
@@ -157,6 +171,18 @@ export class LiveEngine {
       this.baselineAt = this.now();
     }
     return this.baseline;
+  }
+
+  // The usual French for this conversation, worked out once when it starts (baseline.ts frenchUsual).
+  private frenchUsualFor(w: ConversationWindow) {
+    try {
+      w.frUsual = frenchUsual(this.o.hub.sessionsFor("bee"), { conversationId: w.conversationId, startedAt: w.startedAt, nowMs: this.now(), tz: this.o.hub.tz, classSlot: this.o.french?.classSlot, marks: this.o.french?.marks?.() });
+    } catch (err) {
+      this.log("live.french.usual-failed", { error: String((err as Error)?.message ?? err) });
+    }
+  }
+  private rates(w: ConversationWindow): RateBaseline {
+    return w.frUsual ? { ...this.baseline, french: w.frUsual } : this.baseline;
   }
 
   get phrasing(): "template" | "llm" {
@@ -232,6 +258,9 @@ export class LiveEngine {
       this.saveRecaps();
       this.log("live.recap.retracted", { conversationId: uuid, recaps: before - this.recaps.length });
     }
+    const frBefore = this.frenchRecaps.length;
+    this.frenchRecaps = this.frenchRecaps.filter((r) => r.conversationId !== uuid);
+    if (this.frenchRecaps.length !== frBefore) this.saveFrenchRecaps();
   }
 
   onTodoDeleted(t: { id: string }) {
@@ -257,17 +286,19 @@ export class LiveEngine {
       w.started = true;
       this.counters.conversations++;
       this.freshBaseline();
+      this.frenchUsualFor(w);
       this.publish("conversation.started", { conversationId: w.conversationId, startedAt: w.startedAt, replay: w.replay });
       this.o.settings?.onStarted?.();
       this.log("live.conversation.started", { conversationId: w.conversationId });
     }
-    const a = w.analyze(this.now(), windowThresholds(this.th), this.baseline);
+    const a = w.analyze(this.now(), windowThresholds(this.th), this.rates(w));
     if (line.lang === "en") for (const e of firing(a.evidence, (r) => this.policy.ruleEnabled(r))) this.act(w, e, a, line);
+    else if (line.lang === "fr") for (const e of firing(a.frenchEvidence, (r) => this.policy.ruleEnabled(r))) this.act(w, e, a, line);
     this.o.hub.publishLiveWindow(a.window);
   }
 
   private pushWindow(w: ConversationWindow) {
-    this.o.hub.publishLiveWindow(w.analyze(this.now(), windowThresholds(this.th), this.baseline).window);
+    this.o.hub.publishLiveWindow(w.analyze(this.now(), windowThresholds(this.th), this.rates(w)).window);
   }
 
   private armIdle() {
@@ -337,7 +368,7 @@ export class LiveEngine {
     if (!w.started) return; // no counted wearer line: nothing was announced
     this.o.hub.cancelLiveWindow(w.conversationId);
     const now = this.now();
-    const a = w.analyze(now, windowThresholds(this.th), this.baseline);
+    const a = w.analyze(now, windowThresholds(this.th), this.rates(w));
     const lastEnd = Math.max(...[...w.lines.values()].map((l) => l.endAt));
     const endedAt = Math.round(reason === "bee-state" && beeEndMs != null ? beeEndMs : Number.isFinite(lastEnd) ? Math.min(lastEnd, now) : now);
     const words = a.window.wearer.words;
@@ -345,13 +376,51 @@ export class LiveEngine {
     // reported as skipped-short (docs/live.md, contract change requests).
     const recap: ConversationEnded["recap"] = opts.deleted || words < this.th.recap.minWearerWords ? "skipped-short" : a.englishWords < this.th.recap.minWearerWords ? "skipped-french" : "pending";
     const ended: ConversationEnded = { conversationId: w.conversationId, startedAt: w.startedAt, endedAt, reason, wearerWords: words, otherLines: a.window.others.lines, recap, replay: w.replay };
-    this.publish("conversation.ended", { ...ended });
+    const fr = opts.deleted ? null : this.frenchRecap(w, a, endedAt, recap);
+    if (fr) ended.french = fr;
+    this.publish("conversation.ended", JSON.parse(JSON.stringify(ended)));
+    if (fr) this.deliverFrenchRecap(fr);
     this.log("live.conversation.ended", { conversationId: w.conversationId, reason, recap });
     if (recap !== "pending") {
       this.counters.recapsSkipped++;
       return;
     }
     this.recapChain = this.recapChain.then(() => this.makeRecap(w, a, endedAt, ended.otherLines)).catch((e) => this.log("live.recap.failed", { error: (e as Error).message }));
+  }
+
+  // The French recap, when at least a fifth of the wearer's words were French. Its wrist line goes
+  // out only when live coaching is on and no English recap is coming (one recap on the wrist).
+  private frenchRecap(w: ConversationWindow, a: Analysis, endedAt: number, recap: ConversationEnded["recap"]): FrenchRecap | null {
+    const words = a.window.wearer.words;
+    if (!a.french || !words || a.frenchWords / words < FR_RECAP_MIN_SHARE) return null;
+    const minWords = (this.th.french ?? FR_LIVE_DEFAULTS).recapMinWords;
+    const on = this.policy.isEnabled();
+    const toWrist = recap !== "pending" && a.frenchWords >= minWords;
+    return composeFrenchRecap({
+      id: newId("frc", this.now()),
+      conversationId: w.conversationId,
+      endedAt,
+      french: a.french,
+      minWords,
+      delivery: { wrist: !toWrist ? "none" : on ? (this.o.wrist.channel === "replay" ? "replay" : "scheduled") : "off", todoId: null },
+      nudges: { ...w.nudges },
+      replay: w.replay,
+    });
+  }
+
+  private deliverFrenchRecap(fr: FrenchRecap) {
+    this.frenchRecaps.push(fr);
+    this.counters.frenchRecaps++;
+    this.saveFrenchRecaps();
+    this.log("live.french.recap", { id: fr.id, conversationId: fr.conversationId, status: fr.status, focus: fr.focus });
+    if (fr.delivery.wrist !== "scheduled" && fr.delivery.wrist !== "replay") return;
+    void this.o.wrist
+      .send({ kind: "recap", refId: fr.id, text: maskOut(fr.wristText, "screen") })
+      .then((r) => {
+        fr.delivery = { wrist: r.status, todoId: r.todoId };
+        if (!this.stopped) this.saveFrenchRecaps();
+      })
+      .catch((err) => this.log("live.french.recap.failed", { id: fr.id, error: String((err as Error)?.message ?? err) }));
   }
 
   // The wearer's usual in this conversation's setting, when that setting has enough speech; else null
@@ -408,7 +477,7 @@ export class LiveEngine {
 
   current(): LiveState["conversation"] {
     const w = this.win;
-    return w?.started ? w.analyze(this.now(), windowThresholds(this.th), this.baseline).window : null;
+    return w?.started ? w.analyze(this.now(), windowThresholds(this.th), this.rates(w)).window : null;
   }
 
   drillActive(): boolean {
@@ -435,6 +504,7 @@ export class LiveEngine {
       recentNudges: [...this.nudges].reverse().slice(0, 10),
       recentSkips: [...this.skips].reverse().slice(0, 10),
       lastRecapId: this.recaps[this.recaps.length - 1]?.id ?? null,
+      ...(this.frenchRecaps.length ? { lastFrenchRecap: this.frenchRecaps[this.frenchRecaps.length - 1]! } : {}),
     };
   }
 

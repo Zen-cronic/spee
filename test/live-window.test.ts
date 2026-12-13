@@ -98,7 +98,7 @@ describe("rules", () => {
     const a = w.analyze(T0, TH, BASE);
     const mono = a.evidence.find((e) => e.rule === "monologue")!;
     expect(mono).toMatchObject({ value: 99_400, threshold: 90_000, unit: "ms", over: true, fresh: true });
-    const enabled = { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": false } as const;
+    const enabled = { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": false, "fr-english-streak": true, "fr-filler-streak": true, "fr-unsure-streak": true } as const;
     expect(firing(a.evidence, (r) => enabled[r]).map((e) => e.rule)).toEqual(["monologue"]);
     w.consume("monologue", a);
     w.upsert(line("wearer", "And the release is on Friday.", 100, 102));

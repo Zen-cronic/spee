@@ -5,14 +5,19 @@
 // that describe speech (the 2-minute window, monologue, pauses, rate), so they are the same at any
 // demo pace. The hub clock drives the policy (cooldowns, caps) and the latency hops.
 //
+// French. A wearer line whose dominant language is French is left out of the English counts (as
+// before: skipped.frenchLines) and counted on its own (frenchCounts, french.ts). The fr-* rules
+// read only those counts; the English evidence and window fields are unchanged by them.
+//
 // PRIVACY. Wearer lines keep their text in memory (habit counts and the recap moment need it);
 // other speakers are counts only: a non-wearer line never carries text into this module.
 import { splitSentences } from "../../analyze/segment.js";
 import { dominantLang, HEDGE_RE, listRe } from "../../real/text.js";
-import type { HabitCounts, LiveWindow, NudgeRule, RuleState } from "../contract.js";
+import type { FrenchCounts, FrenchNudgeRule, FrenchThresholds, HabitCounts, LiveFrench, LiveFrenchUsual, LiveWindow, NudgeRule, RuleState } from "../contract.js";
 import { LIVE_WINDOW_RECENT_MS } from "../contract.js";
 import type { BeeLine } from "../bee.js";
 import { countHabitKey, vagueMatches } from "../habits.js";
+import { addFr, FR_LIVE_DEFAULTS, frenchCounts, NO_FRENCH_USUAL, zeroFr } from "./french.js";
 
 export const TURN_GAP_MS = 10_000; // a silence longer than this ends a monologue
 export const PAUSE_MIN_MS = 1000; // a gap inside a wearer turn that counts as a pause
@@ -38,6 +43,7 @@ export interface WinLine {
   lang?: "en" | "fr";
   drill?: boolean;
   counts?: HabitCounts;
+  frCounts?: FrenchCounts; // French lines only
 }
 
 export interface RuleEvidence extends RuleState {
@@ -51,10 +57,12 @@ export interface Thresholds {
   like: { streakMin: number; windowMs: number; expectedMultiplier: number };
   monologue: { nudgeMs: number };
   rate: { wpmFast: number };
+  french?: FrenchThresholds; // absent: the template's defaults (FR_LIVE_DEFAULTS)
 }
 export interface RateBaseline {
   hedgesPer100: number;
   likesPer100: number;
+  french?: LiveFrenchUsual | null; // the usual French (baseline.ts frenchUsual); absent: none
 }
 
 const zero = (): HabitCounts => ({ hedges: 0, likes: 0, fillers: 0, vague: 0, restarts: 0 });
@@ -85,6 +93,8 @@ export interface Analysis {
   englishWords: number;
   frenchWords: number;
   longestMonologueMs: number;
+  frenchEvidence: RuleEvidence[]; // the fr-* rules (French lines only)
+  french: LiveFrench | null; // null until the wearer speaks a French line
 }
 
 export class ConversationWindow {
@@ -96,6 +106,7 @@ export class ConversationWindow {
   firedMonologueRun: number | null = null;
   nudges = { sent: 0, skipped: 0 };
   skipped = { frenchLines: 0, drillLines: 0 };
+  frUsual: LiveFrenchUsual | null = null; // the usual French for this conversation (engine, at its start)
   private ctOrigin: number | null = null;
   private offsetBase = 0; // added to Bee's offsets after an appended recording reset them
 
@@ -146,6 +157,7 @@ export class ConversationWindow {
       const lang = dominantLang(l.text, "en");
       if (lang === "fr" && prev?.lang !== "fr") this.skipped.frenchLines++;
       Object.assign(base, { text: l.text, lang, drill: false, counts: lang === "en" ? habitCounts(l.text) : zero() });
+      if (lang === "fr") base.frCounts = frenchCounts(l.text);
     }
     this.lines.set(l.utteranceId, base);
     return base;
@@ -226,7 +238,34 @@ export class ConversationWindow {
       { rule: "monologue", value: Math.round(current), threshold: th.monologue.nudgeMs, unit: "ms", over: current >= th.monologue.nudgeMs, windowMs: null, expected: null, fresh: currentRun != null && currentRun !== this.firedMonologueRun },
       { rule: "fast-rate", value: recentWpm ?? 0, threshold: th.rate.wpmFast, unit: "wpm", over: (recentWpm ?? 0) >= th.rate.wpmFast, windowMs: LIVE_WINDOW_RECENT_MS, expected: null, fresh: recentWpm != null },
     ];
-    const frenchWords = wearer.filter((l) => l.lang === "fr").reduce((n, l) => n + l.words, 0);
+    // French: the same streak shape over the wearer's French lines, against the usual French.
+    const fr = wearer.filter((l) => l.lang === "fr");
+    const frenchWords = fr.reduce((n, l) => n + l.words, 0);
+    const fth = th.french ?? FR_LIVE_DEFAULTS;
+    const usual = baseline?.french ?? NO_FRENCH_USUAL();
+    const frStreak = (rule: FrenchNudgeRule, key: keyof FrenchCounts, t: FrenchThresholds["english"], per100: number | null): RuleEvidence => {
+      const ls = fr.filter((l) => l.ctEnd > latestCt - t.windowMs && l.ctEnd > (this.fired[rule] ?? -Infinity));
+      const value = ls.reduce((n, l) => n + l.frCounts![key], 0);
+      const words = ls.reduce((n, l) => n + l.words, 0);
+      const expected = per100 == null ? null : r2((per100 / 100) * words);
+      const threshold = r2(Math.max(t.streakMin, t.expectedMultiplier * (expected ?? 0)));
+      return { rule, value, threshold, unit: "count", over: value >= threshold, windowMs: t.windowMs, expected, fresh: value > 0 };
+    };
+    const frenchEvidence: RuleEvidence[] = [
+      frStreak("fr-english-streak", "english", fth.english, usual.englishPer100),
+      frStreak("fr-filler-streak", "fillers", fth.fillers, usual.fillersPer100),
+      frStreak("fr-unsure-streak", "unsure", fth.unsure, usual.unsurePer100),
+    ];
+    let french: LiveFrench | null = null;
+    if (fr.length) {
+      const frTotals = zeroFr();
+      const frRecent = zeroFr();
+      for (const l of fr) {
+        addFr(frTotals, l.frCounts!);
+        if (l.ctEnd > recentFrom) addFr(frRecent, l.frCounts!);
+      }
+      french = { lines: fr.length, words: frenchWords, recent: { windowMs: LIVE_WINDOW_RECENT_MS, ...frRecent }, totals: frTotals, usual, rules: frenchEvidence.map(({ rule, value, threshold, unit, over }) => ({ rule, value, threshold, unit, over })) };
+    }
     const langShare = wearerWords ? frenchWords / wearerWords : 0;
     const window: LiveWindow = {
       conversationId: this.conversationId,
@@ -243,9 +282,10 @@ export class ConversationWindow {
       totals,
       skipped: { ...this.skipped },
       rules: evidence.map(({ rule, value, threshold, unit, over }) => ({ rule, value, threshold, unit, over })),
+      ...(french ? { french } : {}),
     };
     const latestWearer = wearer.reduce<WinLine | null>((m, l) => (!m || l.ctEnd >= m.ctEnd ? l : m), null);
-    return { window, evidence, runStartCt: currentRun, latestWearer, englishWords, frenchWords, longestMonologueMs: Math.round(longest) };
+    return { window, evidence, runStartCt: currentRun, latestWearer, englishWords, frenchWords, longestMonologueMs: Math.round(longest), frenchEvidence, french };
   }
 
   // Mark a rule as acted on (sent or skipped), so it fires again only on a new streak or run.

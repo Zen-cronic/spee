@@ -5,11 +5,19 @@
 // when it has at least MIN_BASELINE_WORDS, else every Bee conversation. The
 // rate of speech comes from Bee line timing in real/corpus.json (start/end of each wearer line);
 // the measured median on 2026-10-16 was 140 wpm, which is also the fallback and the demo value.
+//
+// The usual French (frenchUsual) comes from GET /api/french's usual (src/hub/frenchStats.ts): the
+// usual in this conversation's setting (French class by the schedule, or the wearer's own mark)
+// when it has at least FR_MIN_WORDS French words, else the usual over every setting when that has
+// enough, else none (the French rules then use their fixed floors only).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LiveBaseline } from "../contract.js";
+import type { LiveBaseline, LiveFrenchUsual } from "../contract.js";
 import type { CoachHub } from "../core.js";
+import { frenchReport, frenchSettingOf, FR_MIN_WORDS, type ClassSlot, type FrenchSetting } from "../frenchStats.js";
+import type { StatSession } from "../stats.js";
 import { wordCount } from "../../real/text.js";
+import { NO_FRENCH_USUAL } from "./french.js";
 
 export const MIN_BASELINE_WORDS = 400;
 export const DEFAULT_WPM = 140; // real median, 2026-10-16
@@ -63,4 +71,34 @@ export function corpusWpm(dir = "real"): number | null {
   } catch {
     return null;
   }
+}
+
+export interface FrenchUsualOptions {
+  conversationId: string;
+  startedAt: number;
+  nowMs: number;
+  tz?: string;
+  classSlot?: ClassSlot;
+  marks?: Record<string, FrenchSetting>;
+}
+
+/** The wearer's usual French for a live conversation, per 100 French words (see the header). */
+export function frenchUsual(sessions: StatSession[], o: FrenchUsualOptions): LiveFrenchUsual {
+  const here: StatSession = { id: o.conversationId, kind: "conversation", startMs: o.startedAt, endMs: Math.max(o.startedAt, o.nowMs), lines: [] };
+  const setting = frenchSettingOf(here, o).setting;
+  const r = frenchReport(sessions, { nowMs: o.nowMs, tz: o.tz, classSlot: o.classSlot, marks: o.marks });
+  const rates = (words: number, per100: (k: string) => number, source: LiveFrenchUsual["source"]): LiveFrenchUsual => ({
+    setting,
+    source,
+    words,
+    englishPer100: per100("fr:english"),
+    fillersPer100: per100("fr:fillers"),
+    unsurePer100: per100("fr:unsure"),
+    restartsPer100: per100("fr:restart"),
+  });
+  const same = r.usual.find((u) => u.setting === setting && u.enough);
+  if (same) return rates(same.words, (k) => same.per100[k] ?? 0, "setting");
+  const words = r.usual.reduce((n, u) => n + u.words, 0);
+  if (words >= FR_MIN_WORDS) return rates(words, (k) => r2(r.usual.reduce((n, u) => n + (u.per100[k] ?? 0) * u.words, 0) / words), "all");
+  return NO_FRENCH_USUAL(setting);
 }

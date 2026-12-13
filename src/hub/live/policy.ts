@@ -5,7 +5,8 @@
 // `minutes` (default 60, 1-180) and then turns itself off ("expired"). Nudges are at least 3 min
 // apart, the same rule at most once per 10 min, at most 6 per hour and 20 per day. No nudge in a
 // conversation's first 60 s, in quiet hours (22:00-08:00 local) or while a drill is active.
-// Every suppression has a reason (nudge.skipped).
+// Every suppression has a reason (nudge.skipped). The French rules (fr-*) share every one of these
+// limits with the English rules: they are rules like the others, not a second budget.
 //
 // Demo pace. Story durations (cooldowns, warm-up, the hour of the hourly cap) are multiplied by
 // the demo pace when compared with the hub clock, so a paced demo keeps the same story. Live mode
@@ -68,9 +69,10 @@ export class LivePolicy {
   private sentAt: { at: number; rule: NudgeRule; day: string }[] = [];
 
   constructor(
-    private opts: { pace: number; tz?: string; config?: PolicyConfig; fastRate?: boolean },
+    private opts: { pace: number; tz?: string; config?: PolicyConfig; fastRate?: boolean; french?: boolean },
   ) {
-    this.defaultRules = { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": !!opts.fastRate };
+    const fr = opts.french ?? true; // the fr-* rules: on with live coaching unless the thresholds say otherwise
+    this.defaultRules = { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": !!opts.fastRate, "fr-english-streak": fr, "fr-filler-streak": fr, "fr-unsure-streak": fr };
     this.rules = { ...this.defaultRules };
   }
 

@@ -4,13 +4,14 @@
 // cooldown -> nudge.skipped (cooldown) -> 90 s idle -> conversation.ended -> recap.ready; then
 // GET /api/recaps, /api/coach/now and /api/live reflect it; live.window is at most 1 per 3 s and
 // carries no text; the TV, the phone and SSE saw the same sequence; the planted other-speaker line
-// appears nowhere (events, responses, files); a short conversation skips its recap. Then Bee memory
+// appears nowhere (events, responses, files); a short conversation skips its recap; a French
+// class chat gets a French cue (fr-english-streak) and the French recap on conversation.ended. Then Bee memory
 // (GET /api/coach/facts: the demo goal, nothing written) and the wrist cue (POST /api/coach/cue: one
 // cue on the replay wrist, a deduped repeat, the gate). It leaves live coaching on, as in the
 // fixture story, for the modules that run after it.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BEE_MEMORY_NOTE, CUE_HABITS, NUDGE_HOP_ORDER, RECAP_MOMENT_MAX_WORDS, WRIST_TEXT_MAX } from "../../src/hub/contract.js";
+import { BEE_MEMORY_NOTE, CUE_HABITS, FRENCH_NUDGE_RULES, NUDGE_HOP_ORDER, RECAP_MOMENT_MAX_WORDS, WRIST_TEXT_MAX } from "../../src/hub/contract.js";
 import { PLANTED_OTHER_MARKER } from "../../src/hub/live/demoScripts.js";
 import { GOAL_TEXT_RE } from "../../src/hub/live/facts.js";
 import type { CheckCtx, CheckResult, Ev } from "./types.js";
@@ -78,7 +79,8 @@ export async function run(ctx: CheckCtx): Promise<CheckResult> {
   c(wins.length >= 2 && gaps.every((g) => g >= 3000), `live.window at most 1 per 3 s (${wins.length} windows, min gap ${gaps.length ? Math.min(...gaps) : "n/a"} ms)`);
   const strings: string[] = [];
   for (const w of wins) JSON.stringify(w.payload.window, (_k, v) => (typeof v === "string" && strings.push(v), v));
-  c(strings.every((s) => /^(demo-[\w-]+|en|fr|mixed|hedge-streak|like-streak|monologue|fast-rate|count|ms|wpm)$/.test(s)), "live.window carries no transcript text (other speakers are counts)");
+  const WINDOW_STRING = /^(demo-[\w-]+|en|fr|mixed|hedge-streak|like-streak|monologue|fast-rate|fr-english-streak|fr-filler-streak|fr-unsure-streak|class|volunteering|practice|casual|setting|all|none|count|ms|wpm)$/;
+  c(strings.every((s) => WINDOW_STRING.test(s)), "live.window carries no transcript text (other speakers are counts)");
 
   // Reads
   const list = await ctx.get("/api/recaps?limit=5", "GET /api/recaps");
@@ -125,6 +127,24 @@ export async function run(ctx: CheckCtx): Promise<CheckResult> {
   const tr1 = await ctx.get("/api/transfer");
   c(tr1.body.headline === tr0.body.headline && tr1.body.claim === tr0.body.claim && JSON.stringify(tr1.body.habits) === JSON.stringify(tr0.body.habits), "the pre-registered transfer (headline, claim, habits) is unchanged by settings");
   c((await ctx.post(`/api/sessions/${encodeURIComponent(recap?.conversationId ?? "none")}/setting`, { setting: null })).body.tag?.source === "auto" && (await ctx.post("/api/sessions/nope/setting", { setting: "work" })).status === 404 && (await ctx.post(`/api/sessions/${encodeURIComponent(recap?.conversationId ?? "none")}/setting`, { setting: "party" })).status === 400, "setting null goes back to automatic; unknown id 404; bad setting 400");
+
+  // French: a French class chat -> a French cue, then the French recap on conversation.ended
+  c(FRENCH_NUDGE_RULES.every((r) => live1.body.mode?.rules?.[r] === true), "the French rules start on with live coaching (mode.rules)");
+  const seqF = Math.max(0, ...ctx.tv.events.map(seqOf));
+  const frDemo = await ctx.post("/api/demo/live", { script: "french" });
+  const fid: string = frDemo.body.conversationId;
+  c(frDemo.status === 202 && !frDemo.body.steps?.some((x: any) => x.what === "recap.ready"), "POST /api/demo/live (french) -> 202, no English recap predicted");
+  const frSent = await until((e) => seqOf(e) > seqF && e.topic === "nudge.sent" && e.payload.nudge?.conversationId === fid, "French nudge.sent");
+  const fn = frSent?.payload.nudge;
+  c(fn?.rule === "fr-english-streak" && fn.text === "[coach] 3 English words in 2 min. Try it in French." && fn.evidence?.over === true, "English words dropped into French -> nudge.sent (fr-english-streak), generated wrist text");
+  const frEnd = await until((e) => seqOf(e) > seqF && e.topic === "conversation.ended" && e.payload.conversationId === fid, "French conversation.ended");
+  const frc = frEnd?.payload.french;
+  c(frEnd?.payload.recap === "skipped-french" && frc?.status === "ok" && frc.frenchWords >= frc.minWords && typeof frc.nextTime === "string" && frc.wristText.startsWith("[coach] French recap: ") && frc.wristText.length <= WRIST_TEXT_MAX && frc.delivery?.wrist === "replay", "conversation.ended carries the French recap (what to work on next time), on the replay wrist");
+  const frWins = ctx.tv.events.filter((e) => e.topic === "live.window" && e.payload.window?.conversationId === fid);
+  const frStrings: string[] = [];
+  for (const w of frWins) JSON.stringify(w.payload.window, (_k, v) => (typeof v === "string" && frStrings.push(v), v));
+  c(frWins.length > 0 && frWins.every((w) => w.payload.window.french?.totals) && frStrings.every((s) => WINDOW_STRING.test(s)), "live.window.french: counts and rule states only, no transcript text");
+  c((await ctx.get("/api/live")).body.lastFrenchRecap?.id === frc?.id, "GET /api/live: the last French recap");
 
   // The planted other-speaker line appears nowhere
   const recent = await ctx.get("/api/events/recent");

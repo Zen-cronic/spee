@@ -23,6 +23,7 @@ import { parseSource } from "../stats.js";
 import type { HubPlugin, PluginCtx } from "../plugin.js";
 import { matchRoute } from "../plugin.js";
 import { DEFAULT_TIMINGS } from "../bee.js";
+import { FrenchSettingMarks, parseClassSlot } from "../frenchStats.js";
 import { corpusWpm, DEFAULT_WPM } from "./baseline.js";
 import { DEMO_SCRIPTS, predictedSteps, scheduleScript } from "./demoScripts.js";
 import { LiveEngine } from "./engine.js";
@@ -119,6 +120,8 @@ export function createLivePlugin(opts: LivePluginOptions = {}): HubPlugin {
         phrase: opts.phrase ?? null,
         loadState: !ctx.demo,
         settings: { tagConversation: (c) => b.tagConversation(c), baselineFor: (s) => b.baselineFor(s), tagRecap: (r) => b.tagRecap(r), onStarted: () => void b.refreshCalendar() },
+        // The usual French: the class schedule (COACH_FR_CLASS) and the wearer's marks (POST /api/french/setting), read at each conversation's start.
+        french: { classSlot: parseClassSlot(process.env.COACH_FR_CLASS), marks: () => new FrenchSettingMarks(ctx.stateDir ?? null).marks },
       });
       engine = e;
       if (wantLlm) void bedrockPhrase().then((p) => e.setPhrase(p), (err) => ctx.log("live.llm.unavailable", { error: (err as Error).message }));

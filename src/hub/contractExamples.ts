@@ -42,7 +42,7 @@ const MODE_ON_AT = E + sec(30);
 // Live mode
 
 const modeBase: Omit<LiveMode, "enabled" | "since" | "expiresAt" | "changedAt" | "by" | "reason" | "sent"> = {
-  rules: { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": false },
+  rules: { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": false, "fr-english-streak": true, "fr-filler-streak": true, "fr-unsure-streak": true },
   quietHours: { startHour: 22, endHour: 8 },
   warmupMs: 60_000,
   cooldownMs: 180_000,

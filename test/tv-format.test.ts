@@ -274,7 +274,7 @@ describe("skipLine words every NudgeSkipReason and never says Bee", () => {
   });
   it("the rule line comes from the hub's own thresholds and cooldown", () => {
     const rules = [{ rule: "hedge-streak" as const, threshold: 4 }, { rule: "like-streak" as const, threshold: 3 }];
-    const mode = { cooldownMs: 180_000, rules: { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": false } };
+    const mode = { cooldownMs: 180_000, rules: { "hedge-streak": true, "like-streak": true, monologue: true, "fast-rate": false, "fr-english-streak": true, "fr-filler-streak": true, "fr-unsure-streak": true } };
     expect(nudgeRuleLine(rules, mode, 120_000)).toBe("One wrist nudge when unsure words reach 4 or “like” reaches 3 in 2 min, then quiet for 3 min.");
     expect(nudgeRuleLine(rules, { ...mode, rules: { ...mode.rules, "like-streak": false } }, 120_000)).toBe("One wrist nudge when unsure words reach 4 in 2 min, then quiet for 3 min.");
     expect(nudgeRuleLine(undefined, mode, 120_000)).toBeNull();

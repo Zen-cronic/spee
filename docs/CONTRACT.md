@@ -814,7 +814,12 @@ New error codes: `not_implemented` (501), `forbidden` (403), `unknown_recap` (40
   - `hedge-streak`: at least max(3, 2 × expected) hedges in 120 s;
   - `like-streak`: at least max(4, 2 × expected) "like" fillers in 120 s;
   - `monologue`: 90 s or more;
-  - `fast-rate`: off by default.
+  - `fast-rate`: off by default;
+  - on the wearer's French lines only (feedback on your French), each against the usual French in this conversation's setting (`LiveFrenchUsual`), else the floor:
+    - `fr-english-streak`: at least max(3, 2 × expected) English words dropped into French in 120 s;
+    - `fr-filler-streak`: at least max(4, 2 × expected) French fillers (euh, du coup, en fait...) in 120 s;
+    - `fr-unsure-streak`: at least max(3, 2 × expected) French unsure words (je pense, peut-être...) in 120 s.
+  The French rules start on with live coaching (thresholds `french.nudge`) and share every limit above with the other rules. Turn one off like any rule: `POST /api/live/mode {"enabled": true, "rules": {"fr-unsure-streak": false}}`.
 - Recaps are computed for every conversation with at least 60 wearer words, live mode or not. They go to the wrist only when live mode is on; otherwise `delivery.wrist` is `"off"`.
 
 ### `POST /api/live/mode` (Alexa: "turn on live coaching")
@@ -829,7 +834,10 @@ Request: `{"enabled": true, "minutes": 60, "by": "alexa"}`. Response:
       "hedge-streak": true,
       "like-streak": true,
       "monologue": true,
-      "fast-rate": false
+      "fast-rate": false,
+      "fr-english-streak": true,
+      "fr-filler-streak": true,
+      "fr-unsure-streak": true
     },
     "quietHours": {
       "startHour": 22,
@@ -972,7 +980,10 @@ The narration is deterministic, with at most 4 sentences. It leads with the live
       "hedge-streak": true,
       "like-streak": true,
       "monologue": true,
-      "fast-rate": false
+      "fast-rate": false,
+      "fr-english-streak": true,
+      "fr-filler-streak": true,
+      "fr-unsure-streak": true
     },
     "quietHours": {
       "startHour": 22,
@@ -1147,7 +1158,8 @@ The demo replays a scripted Bee conversation for Ada through the same engine as 
 
 - `story`: a nudge, a cooldown skip, then a recap;
 - `monologue`: a 90 s monologue nudge;
-- `short`: under 60 wearer words, so `conversation.ended` has `recap: "skipped-short"`.
+- `short`: under 60 wearer words, so `conversation.ended` has `recap: "skipped-short"`;
+- `french`: a chat in French class: a French cue (`fr-english-streak`), a cooldown skip (`fr-filler-streak`), then `conversation.ended` with `recap: "skipped-french"` and the French recap in `french`.
 
 The scripts do not change live mode. Turn it on first with `POST /api/live/mode`, or the first streak becomes `nudge.skipped` (reason `off`). Times scale with `--pace`.
 
@@ -1257,6 +1269,8 @@ All sequenced topics go to every bridge peer in every room, to SSE (`GET /api/ev
 ### `live.window`
 
 `recent` counts the last 120 s. `rules` gives each rule's current value against its threshold, with `over` true when the value reaches it.
+
+French lines are left out of the English counts (`skipped.frenchLines`). Once the wearer has spoken a French line, the window also has `french` (additive, `LiveFrench`): French line and word counts, `recent` and `totals` as `FrenchCounts` (`english`, `fillers`, `unsure`, `restarts`), the usual French it compares with (`usual`: the setting, `source` `"setting"`, `"all"` or `"none"`, and per-100 rates), and the `fr-*` rule states. Counts only, never text.
 
 <!-- fixture: events-live.json#/events/3/payload -->
 ```json
@@ -1439,6 +1453,23 @@ The hops come in this order (`NUDGE_HOP_ORDER`):
 }
 ```
 <!-- /fixture -->
+
+When at least a fifth of the wearer's words were French, `conversation.ended` also carries `french` (additive, `FrenchRecap`): the quick French recap, plain code with no model. `habits` gives each French habit's count and rate per 100 French words against the usual, with a verdict; `focus` is the habit to work on next time and `nextTime` says how in one sentence. Below `minWords` French words (`french.recapMinWords`, default 60) it says so: `status: "too little data"`, no habits. Its `wristText` goes to the wrist only when live coaching is on and no English recap is coming (`delivery.wrist` is `"none"` otherwise). `GET /api/live` shows the newest one as `lastFrenchRecap`. A trimmed example:
+
+```json
+{
+  "status": "ok",
+  "frenchWords": 131,
+  "minWords": 60,
+  "usual": { "setting": "class", "source": "setting", "words": 2400, "englishPer100": 0.9, "fillersPer100": 1.8, "unsurePer100": 1.1, "restartsPer100": 0.3 },
+  "habits": [{ "key": "fr:english", "label": "English words", "count": 6, "per100": 4.58, "usualPer100": 0.9, "verdict": "worse" }],
+  "focus": "fr:english",
+  "headline": "English words ran high in your French: 4.6 per 100 French words against your usual 0.9 in class.",
+  "nextTime": "Next time, when an English word comes, pause and find a French one, even a simpler one.",
+  "wristText": "[coach] French recap: fewer English words next time",
+  "delivery": { "wrist": "replay", "todoId": null }
+}
+```
 
 ### `practice.meters` (10 Hz, room-scoped)
 
@@ -1690,9 +1721,10 @@ Fixture mode lets B and C build against the v2 routes before A lands.
 
 - rate, volume, melody and pitch, tonality and pauses;
 - clarity (hedges and vague answers);
-- turn-taking and monologue length.
+- turn-taking and monologue length;
+- your French (English words dropped into French, French fillers and unsure words).
 
-For each habit it says what Bee can measure (words, rate from timing, pauses, monologue) and what only the phone mic can (volume, pitch). It ends with a fenced JSON block of thresholds (`CoachThresholds` in `contract.ts`) that packet A reads. The operator may replace the template with `coach/principles.local.md` (gitignored; same structure, same JSON block). Its text is never served (see the privacy rules).
+For each habit it says what Bee can measure (words, rate from timing, pauses, monologue) and what only the phone mic can (volume, pitch). It ends with a fenced JSON block of thresholds (`CoachThresholds` in `contract.ts`) that packet A reads; its `french` block (`FrenchThresholds`) sets the French rules and the French recap, and a file without it gets the template's defaults. The operator may replace the template with `coach/principles.local.md` (gitignored; same structure, same JSON block). Its text is never served (see the privacy rules).
 
 ## Ownership
 

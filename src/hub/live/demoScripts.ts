@@ -1,5 +1,6 @@
 // SYNTHETIC demo conversations for the live engine (POST /api/demo/live, npm run demo:replay).
-// Every line is invented, for the fictional wearer "Ada" and fictional colleagues. The colleagues'
+// Every line is invented, for the fictional wearer "Ada" and fictional colleagues and classmates
+// (the "french" script is a chat in French class, for the French rules and the French recap). The colleagues'
 // lines are never tagged, so the engine sees them as word counts only; the story plants one of
 // them (PLANTED_OTHER_MARKER) to prove that another speaker's words never reach a surface or disk.
 //
@@ -8,6 +9,7 @@
 // 0.5 s later (FL-8), all scaled by the demo pace.
 import type { DemoLiveScript } from "../contract.js";
 import { DEMO_SENTENCES } from "../demoData.js";
+import { dominantLang } from "../../real/text.js";
 
 export const PLANTED_OTHER_MARKER = "zebra orchid";
 export const DEMO_CONV_START_MS = 1000; // new-conversation, after the call
@@ -84,6 +86,32 @@ export const DEMO_SCRIPTS: Record<DemoLiveScript, DemoScript> = {
       ada("Happy to help."),
     ],
   },
+  french: {
+    name: "french",
+    description:
+      "Ada's French class chat about her weekend and her week (synthetic, about 3 minutes, in French): once a minute has passed, English words dropped into her French -> nudge.sent (fr-english-streak); a run of euh and du coup inside the 3-minute cooldown -> nudge.skipped (cooldown); 90 s idle -> conversation.ended with recap \"skipped-french\" and the French recap (what to work on next time). The classmates' lines are counted, never stored.",
+    lines: [
+      ada("Bonsoir ! Ce weekend, je suis allée au marché avec Ottilie."),
+      other("Tu as trouvé des fruits pas chers là-bas ?"),
+      ada("On a acheté des légumes, du pain et du fromage pour le dîner."),
+      ada("Après, on est allées voir un film au cinéma près de chez moi."),
+      other("C'était quel genre de film ? Une comédie ?"),
+      ada("Oui, une comédie. La fin était bizarre, mais j'ai bien ri."),
+      other("Et toi, tu as fait autre chose dimanche ?"),
+      ada("Dimanche, je suis restée chez moi et j'ai fait mes devoirs de français."),
+      ada("J'ai aussi préparé une soupe pour mes repas de la semaine."),
+      other("Très bien. Et le travail, ça se passe comment cette semaine ?"),
+      ada("Ça va, mais j'ai un gros project au bureau avec une deadline vendredi."),
+      ada("C'est stressant, mais l'équipe est sympa, anyway on verra bien.", "nudge.sent"),
+      other("Tu vas travailler tard cette semaine ?"),
+      ada("Um, du coup, je vais, uh, rester au bureau mardi soir."),
+      ada("En fait, je préfère finir avant le cours de jeudi.", "nudge.skipped"),
+      other("C'est sage. Tu viens à la soirée de la classe samedi ?"),
+      ada("Oui, je viens avec plaisir. J'apporte une tarte aux pommes."),
+      other("Super, merci. À jeudi alors !"),
+      ada("À jeudi, bonne soirée à tous !"),
+    ],
+  },
   short: {
     name: "short",
     description: "A quick exchange (synthetic): under 60 of Ada's words, so conversation.ended has recap \"skipped-short\" and no recap is made.",
@@ -139,6 +167,8 @@ export function predictedSteps(s: Schedule, opts: { idleEndMs: number; tagWaitMs
   const lastActivity = Math.max(...s.lines.map((l) => l.endMs + (l.who === "ada" ? BEE_TAG_LAG_MS : BEE_LINE_LAG_MS + opts.tagWaitMs)));
   const ended = lastActivity + opts.idleEndMs;
   steps.push({ atMs: ended, what: "conversation.ended" });
-  if (wearer.reduce((n, l) => n + l.words, 0) >= 60) steps.push({ atMs: ended + 300, what: "recap.ready" });
+  // recap.ready needs 60 of the wearer's words and 60 English ones (a French conversation gets the French recap on conversation.ended)
+  const english = wearer.filter((l) => dominantLang(l.text, "en") === "en").reduce((n, l) => n + l.words, 0);
+  if (wearer.reduce((n, l) => n + l.words, 0) >= 60 && english >= 60) steps.push({ atMs: ended + 300, what: "recap.ready" });
   return steps.sort((a, b) => a.atMs - b.atMs).map((x) => ({ atMs: Math.round(x.atMs), what: x.what }));
 }

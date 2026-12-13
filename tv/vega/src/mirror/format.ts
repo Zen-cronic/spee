@@ -61,6 +61,9 @@ export const RULE_LABEL: Record<NudgeRule, string> = {
   'like-streak': 'Filler “like”',
   monologue: 'Long turn',
   'fast-rate': 'Talking fast',
+  'fr-english-streak': 'English in your French',
+  'fr-filler-streak': 'French fillers (euh)',
+  'fr-unsure-streak': 'French unsure words',
 };
 
 /** Why the coach held a nudge back, in plain words (the coach decides; Bee only hears). */

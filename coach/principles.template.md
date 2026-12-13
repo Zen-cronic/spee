@@ -71,9 +71,17 @@ Leave room for the other person, and check in before a long explanation runs on.
 - **Phone:** nothing (a practice take has one speaker).
 - **Watch for:** a single turn longer than about 90 seconds, and a talk share far above half in a two-person conversation.
 
+## Your French
+
+Feedback on the French you are learning, from your own day: class, volunteering and practice at home. Only French lines count here, and each habit is compared with your usual French in the same setting.
+
+- **Bee:** English words dropped into a French line, French fillers (euh, du coup, en fait) and French unsure words (je pense, peut-être), per 100 French words.
+- **Phone:** nothing yet.
+- **Watch for:** a run of English words where a French word was missing, euh before each phrase, and je pense in front of something you know.
+
 ## Thresholds
 
-Packet A reads this block (`CoachThresholds` in `src/hub/contract.ts`). Keep the keys if you edit the numbers.
+Packet A reads this block (`CoachThresholds` in `src/hub/contract.ts`). Keep the keys if you edit the numbers. The `french` block sets the French rules and the French recap; a file without it gets these defaults.
 
 ```json
 {
@@ -85,6 +93,13 @@ Packet A reads this block (`CoachThresholds` in `src/hub/contract.ts`). Keep the
   "hedges": { "streakMin": 3, "windowMs": 120000, "expectedMultiplier": 2 },
   "like": { "streakMin": 4, "windowMs": 120000, "expectedMultiplier": 2 },
   "monologue": { "nudgeMs": 90000 },
-  "recap": { "minWearerWords": 60, "momentMaxWords": 12, "idleEndMs": 90000 }
+  "recap": { "minWearerWords": 60, "momentMaxWords": 12, "idleEndMs": 90000 },
+  "french": {
+    "nudge": true,
+    "english": { "streakMin": 3, "windowMs": 120000, "expectedMultiplier": 2 },
+    "fillers": { "streakMin": 4, "windowMs": 120000, "expectedMultiplier": 2 },
+    "unsure": { "streakMin": 3, "windowMs": 120000, "expectedMultiplier": 2 },
+    "recapMinWords": 60
+  }
 }
 ```

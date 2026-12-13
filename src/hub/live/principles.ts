@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CoachThresholds } from "../contract.js";
 import { REPO_ROOT } from "../static.js";
+import { FR_LIVE_DEFAULTS } from "./french.js";
 
 export const LOCAL_PRINCIPLES = "coach/principles.local.md";
 export const TEMPLATE_PRINCIPLES = "coach/principles.template.md";
@@ -25,6 +26,7 @@ export const DEFAULT_THRESHOLDS: CoachThresholds = {
   like: { streakMin: 4, windowMs: 120_000, expectedMultiplier: 2 },
   monologue: { nudgeMs: 90_000 },
   recap: { minWearerWords: 60, momentMaxWords: 12, idleEndMs: 90_000 },
+  french: FR_LIVE_DEFAULTS,
 };
 
 export interface Principles {
@@ -56,6 +58,16 @@ export const shingles = (s: string, k = 5): string[] => {
 const FUNCTION = new Set("i you we it the a an and to of is that this in on for be do don't know if it's i'm so but um uh like yeah okay oh at with your as are or not can".split(" "));
 
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const streakOk = (r: unknown) => {
+  const x = r as { streakMin?: unknown; windowMs?: unknown; expectedMultiplier?: unknown } | undefined;
+  return !!x && num(x.streakMin) && x.streakMin >= 1 && num(x.windowMs) && x.windowMs > 0 && num(x.expectedMultiplier) && x.expectedMultiplier >= 0;
+};
+// The French block is optional (older files have none: the defaults apply); when present it must be whole.
+const frenchOk = (f: unknown) => {
+  if (f === undefined) return true;
+  const x = f as Record<string, unknown> | null;
+  return !!x && typeof x.nudge === "boolean" && streakOk(x.english) && streakOk(x.fillers) && streakOk(x.unsure) && num(x.recapMinWords) && x.recapMinWords >= 0;
+};
 function validThresholds(o: unknown): o is CoachThresholds {
   const t = o as CoachThresholds;
   return (
@@ -74,7 +86,8 @@ function validThresholds(o: unknown): o is CoachThresholds {
     num(t.monologue?.nudgeMs) &&
     num(t.recap?.minWearerWords) &&
     num(t.recap?.momentMaxWords) &&
-    num(t.recap?.idleEndMs)
+    num(t.recap?.idleEndMs) &&
+    frenchOk(t.french)
   );
 }
 

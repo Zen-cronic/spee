@@ -86,7 +86,8 @@ describe("MCP tools and the principles template", () => {
     const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)];
     const t = JSON.parse(blocks.at(-1)![1]!) as CoachThresholds;
     expect(t.version).toBe(1);
-    expect(Object.keys(t).sort()).toEqual(["hedges", "like", "monologue", "pause", "pitch", "rate", "recap", "version", "volume"]);
+    expect(Object.keys(t).sort()).toEqual(["french", "hedges", "like", "monologue", "pause", "pitch", "rate", "recap", "version", "volume"]);
+    expect(t.french).toEqual({ nudge: true, english: { streakMin: 3, windowMs: 120_000, expectedMultiplier: 2 }, fillers: { streakMin: 4, windowMs: 120_000, expectedMultiplier: 2 }, unsure: { streakMin: 3, windowMs: 120_000, expectedMultiplier: 2 }, recapMinWords: 60 });
     expect(t.pitch).toEqual({ minHz: 70, maxHz: 400, monotoneSemitones: 3 });
     expect(t.monologue.nudgeMs).toBe(90_000);
     for (const s of ["## Rate", "## Volume", "## Melody and pitch", "## Tonality", "## Pause", "## Clarity: hedges", "## Clarity: vague answers", "## Turn-taking and monologue length"]) expect(md).toContain(s);

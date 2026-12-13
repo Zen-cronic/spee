@@ -48,10 +48,12 @@ POST /api/coach/cue -> cue (live/cue.ts) -> wrist (kind "cue")                  
 | `src/hub/live/factsParse.ts` | Defensive readers for the `bee facts` and `bee insights` JSON, and the read-only spike |
 | `src/hub/live/cue.ts` | The if-then wrist cue: which habit, dedupe, the daily cap, quiet hours |
 | `src/hub/live/recap.ts` | Template recap: metrics, verdicts, the moment and its rephrase |
+| `src/hub/live/french.ts` | French counts per French line, the French thresholds' defaults, the French wrist text |
+| `src/hub/live/frenchRecap.ts` | The quick French recap: what to work on next time, or "too little data" |
 | `src/hub/settings.ts` | Conversation settings: the automatic tag, the wearer's correction, per-setting rates and baselines |
 | `src/hub/live/recapPrompt.ts` | Optional Claude Haiku phrasing and its acceptance checks |
 | `src/hub/live/principles.ts` | The principles loader: thresholds and the runtime-only rubric |
-| `src/hub/live/demoScripts.ts` | Synthetic scripts for "Ada" (`story`, `monologue`, `short`) |
+| `src/hub/live/demoScripts.ts` | Synthetic scripts for "Ada" (`story`, `monologue`, `short`, `french`) |
 | `src/hub/setup.ts` | `DemoDirector.replayConversation`: Bee-shaped replay events |
 | `scripts/demo-replay.ts` | `npm run demo:replay`: the whole story with a hop timeline |
 | `scripts/wrist-probe.ts` | `npm run wrist:probe`: operator-run Watch alarm probe |
@@ -67,12 +69,23 @@ The thresholds come from the JSON block at the end of `coach/principles.local.md
 | `like-streak` | "like" as a filler, the same way | max(4, 2 x expected) |
 | `monologue` | one wearer turn lasts `nudgeMs` or more | 90 s |
 | `fast-rate` | the 2-minute rate reaches `wpmFast` | 175 wpm, **off** (`fastRateNudge: false`) |
+| `fr-english-streak` | English words dropped into the wearer's French lines, in `french.english.windowMs`, reach max(`streakMin`, `expectedMultiplier` x expected) | max(3, 2 x expected) in 120 s |
+| `fr-filler-streak` | French fillers (euh, which Bee writes um or uh; ben, bah, genre, du coup, en fait, tu vois, voilà), the same way | max(4, 2 x expected) in 120 s |
+| `fr-unsure-streak` | French unsure words (je pense, je crois, peut-être, un peu, je sais pas), the same way | max(3, 2 x expected) in 120 s |
+
+The three French rules give feedback on your French while you use it: in class, while volunteering, or practising at home. They start on with live coaching (`french.nudge: true`) and share every limit in "Policy defaults" with the other rules: one cue at least 3 min after the last, the same rule at most once per 10 min, 6 an hour, 20 a day, and none until a conversation has run a minute. Wrist texts (generated from the rule and its numbers, at most 60 characters):
+
+- `[coach] 3 English words in 2 min. Try it in French.`
+- `[coach] Lots of euh: 4 in 2 min. Pause, then speak.`
+- `[coach] 3 unsure words in 2 min. Fewer je pense.`
+
+To get French cues in class, switch live coaching on as you would for English (by voice, or `POST /api/live/mode {"enabled": true, "minutes": 90}`). To keep only some of them, send `rules`, for example `{"enabled": true, "minutes": 90, "rules": {"fr-unsure-streak": false}}`. The class schedule (`COACH_FR_CLASS`, default `tue,thu 18:00-19:00`) picks the usual French "in class".
 
 Notes on how the rules are computed:
 
 - **Expected.** The expected count is the baseline rate times the wearer's words in the window, so a quiet stretch needs fewer hedges to fire than a busy one.
 - **One firing per streak.** After a rule acts (sent or skipped), only lines after that one count toward its next firing. A monologue nudges once per turn.
-- **French lines** count as talk but not toward habits. **Drill lines** (lines that confirmed a drill attempt) are excluded from every metric.
+- **French lines** count as talk but not toward the English habits; they get their own French counts (`window.french`) for the `fr-*` rules. **Drill lines** (lines that confirmed a drill attempt) are excluded from every metric.
 - **Turns and pauses.** A turn ends at another speaker's line or at a silence over 10 s. A pause is a gap of 1 s or more inside a turn.
 - **Rate** needs at least 10 s of timed wearer speech. It uses lines of at least 1 s and 3 words, timed by Bee's `start`/`end`.
 
@@ -82,6 +95,7 @@ Notes on how the rules are computed:
 - The rate of speech is the median per-line rate in `real/corpus.json`. It was 140 wpm on 2026-10-16, and 140 is also the fallback and the demo value.
 - The demo baseline (synthetic week) is 1834 words, hedges 1.2, "like" 1.58 and fillers 2.07 per 100, at 140 wpm.
 - **The usual for the setting.** A recap compares with the wearer's usual in that conversation's setting when the setting has at least 400 words ("Settings" below), otherwise with this baseline.
+- **The usual French** (`baseline.ts` `frenchUsual`), worked out when a conversation starts: per 100 French words, from `GET /api/french`'s usual (the weeks before this one). It is the usual in this conversation's French setting (French class by the schedule, or the wearer's mark) when that has at least 400 French words, else the usual over every setting when that has 400, else none, and then the French rules use their floors only.
 
 ## Policy defaults (frozen in the contract)
 
@@ -147,6 +161,7 @@ Notes on how the rules are computed:
 **Recap content.**
 
 - **Skips.** A conversation is skipped under 60 wearer words (`skipped-short`), or under 60 English words (`skipped-french`).
+- **The French recap.** When at least a fifth of the wearer's words were French, `conversation.ended` carries `french`: each French habit's count per 100 French words against the usual French (same Poisson verdict), the habit to work on next time (`focus`) and one sentence on how (`nextTime`). It is plain code, never the model. Under 60 French words (`french.recapMinWords`) it says "too little data" and how many French words it had. Its wrist line (`[coach] French recap: fewer English words next time`) goes out only when live coaching is on and no English recap is coming. Kept in `<stateDir>/live/french-recaps.json`; the newest is `lastFrenchRecap` in `GET /api/live`.
 - **Metrics:**
   - wearer words, rate and baseline rate, talk share;
   - longest turn and pauses;
@@ -312,10 +327,11 @@ Turn it off with `npm run hub -- --no-mask` or `HUB_MASK=0`; health then says `"
 - **`POST /api/demo/live {script}`** (demo hub only) replays a synthetic conversation for "Ada" through the same parser, verifier and engine as live events:
   - `story`: a hedge streak, then `nudge.sent`, then a second streak and `nudge.skipped` (cooldown), then idle and `recap.ready`;
   - `monologue`: a 90 s turn, then `nudge.sent` (monologue);
-  - `short`: `skipped-short`.
+  - `short`: `skipped-short`;
+  - `french`: Ada's French class chat: English words dropped into her French, then `nudge.sent` (`fr-english-streak`), a run of euh inside the cooldown and `nudge.skipped`, then idle and `conversation.ended` with the French recap.
 
   Turn live mode on first, or the streaks are skipped with reason `off`.
-- **`npm run demo:replay`** runs the whole story in-process (no Bee, no Watch, no AWS) at pace 0.05 and prints story-time beats with the nudge hops: Bee tag 5.9 s, detection, to-do 1.45 s, alarm 10 s, so the **Watch buzzes about 17.4 s after Ada stopped speaking**. It then prints the recap and "how am I doing?". Use `--pace 1` for real time and `--script all` for the three scripts.
+- **`npm run demo:replay`** runs the whole story in-process (no Bee, no Watch, no AWS) at pace 0.05 and prints story-time beats with the nudge hops: Bee tag 5.9 s, detection, to-do 1.45 s, alarm 10 s, so the **Watch buzzes about 17.4 s after Ada stopped speaking**. It then prints the recap and "how am I doing?". Use `--pace 1` for real time, `--script french` for the French cue and the French recap, and `--script all` for every script.
 
 ## Real-device run (operator)
 
@@ -385,6 +401,8 @@ These write to your Bee account: **one goal fact** and **one or two to-dos** (cu
 - **Delete races.** A `delete-conversation` that arrives after an idle-ended recap retracts the recap from storage, but `recap.ready` was already published (there is no retraction event).
 - **Talk share.** Other speakers are only those lines Bee did not tag as the wearer, so a missed wearer tag counts toward the others.
 - **Recap moments** exist only for hedges and "like" (vague answers and restarts have no mechanical rephrase).
+- **French and English words.** A line counts as French when it has more French than English marker words (`dominantLang`). Some English words in a French line are Bee mishearing French, so the English-words cue is a rough count; the list leaves out English words that sound like French ones.
+- **French recap moments.** The French recap names a habit and how to work on it, with no quoted line and no rephrase.
 - **Wrist lead.** The Watch only buzzes while Bee records and the iPhone is locked; otherwise the alarm lands on the iPhone.
 - **Coach-written facts.** No source says Bee's chat, Daily Insights or Alexa+ read them. Bee may merge or reword facts; the coach then no longer finds its own by its text.
 - **The facts JSON shape** is unverified until the spike (see "Bee memory and one cue").

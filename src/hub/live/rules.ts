@@ -4,18 +4,23 @@
 //   like-streak   at least max(4, 2 x expected) "like" fillers in 120 s
 //   monologue     90 s or more
 //   fast-rate     the 2-minute rate at or above wpmFast (off by default)
+// and on the wearer's French lines only (french.ts):
+//   fr-english-streak  at least max(3, 2 x expected) English words dropped into French in 120 s
+//   fr-filler-streak   at least max(4, 2 x expected) French fillers (euh, du coup...) in 120 s
+//   fr-unsure-streak   at least max(3, 2 x expected) French unsure words (je pense...) in 120 s
 // where expected = the baseline rate x the wearer's words in the window. A rule acts once per
 // streak: after a nudge (or a skip), only lines after that one count toward its next firing, and
 // a monologue nudges once per run.
 //
 // The wrist text is generated from the rule and its numbers only: it never quotes a transcript.
 import { WRIST_TEXT_MAX, type CoachThresholds, type CUE_HABITS, type NudgeRule } from "../contract.js";
+import { FR_LIVE_DEFAULTS, frenchNudgeText } from "./french.js";
 import type { RuleEvidence, Thresholds } from "./window.js";
 
 export type CueHabit = (typeof CUE_HABITS)[number];
 
 export function windowThresholds(t: CoachThresholds): Thresholds {
-  return { hedges: t.hedges, like: t.like, monologue: t.monologue, rate: { wpmFast: t.rate.wpmFast } };
+  return { hedges: t.hedges, like: t.like, monologue: t.monologue, rate: { wpmFast: t.rate.wpmFast }, french: t.french ?? FR_LIVE_DEFAULTS };
 }
 
 // The rules that should act now: enabled, over threshold and not yet acted on.
@@ -44,6 +49,10 @@ export function nudgeText(e: RuleEvidence): string {
     case "fast-rate":
       t = `[coach] ${e.value} words a minute. Slow down a little.`;
       break;
+    case "fr-english-streak":
+    case "fr-filler-streak":
+    case "fr-unsure-streak":
+      return frenchNudgeText(e.rule, e.value, e.windowMs);
   }
   return clipWrist(t);
 }

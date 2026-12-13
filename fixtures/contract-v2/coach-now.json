@@ -9,7 +9,10 @@
       "hedge-streak": true,
       "like-streak": true,
       "monologue": true,
-      "fast-rate": false
+      "fast-rate": false,
+      "fr-english-streak": true,
+      "fr-filler-streak": true,
+      "fr-unsure-streak": true
     },
     "quietHours": {
       "startHour": 22,

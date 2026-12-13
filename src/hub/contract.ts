@@ -572,9 +572,13 @@ export interface CueResponse {
 
 // v2: live coaching (packet A, src/hub/live/**)
 
-// The rules that can nudge. fast-rate is off by default.
-export type NudgeRule = "hedge-streak" | "like-streak" | "monologue" | "fast-rate";
-export const NUDGE_RULES = ["hedge-streak", "like-streak", "monologue", "fast-rate"] as const satisfies readonly NudgeRule[];
+// The rules that can nudge. fast-rate is off by default. The fr-* rules read the wearer's French
+// lines only (English words dropped into French, French fillers like euh, French unsure words); they
+// start on with live coaching unless the thresholds' `french.nudge` is false.
+export type FrenchNudgeRule = "fr-english-streak" | "fr-filler-streak" | "fr-unsure-streak";
+export type NudgeRule = "hedge-streak" | "like-streak" | "monologue" | "fast-rate" | FrenchNudgeRule;
+export const FRENCH_NUDGE_RULES = ["fr-english-streak", "fr-filler-streak", "fr-unsure-streak"] as const satisfies readonly FrenchNudgeRule[];
+export const NUDGE_RULES = ["hedge-streak", "like-streak", "monologue", "fast-rate", ...FRENCH_NUDGE_RULES] as const satisfies readonly NudgeRule[];
 
 export type WristChannel = "bee-todo" | "replay" | "off";
 
@@ -638,8 +642,39 @@ export interface LiveWindow {
   pauses: { count: number; longestMs: number }; // gaps >= 1 s inside a wearer turn (from Bee timing)
   recent: HabitCounts & { windowMs: number }; // the last LIVE_WINDOW_RECENT_MS
   totals: HabitCounts;
-  skipped: { frenchLines: number; drillLines: number };
+  skipped: { frenchLines: number; drillLines: number }; // frenchLines: left out of the English counts above
   rules: RuleState[];
+  // The wearer's French lines, counted on their own (additive: present only once the wearer has
+  // spoken a French line in this conversation). Counts and rule states only, never text.
+  french?: LiveFrench;
+}
+
+// French habits on the wearer's French lines (src/hub/frenchHabits.ts lists).
+export interface FrenchCounts {
+  english: number; // English words dropped into a French line
+  fillers: number; // euh (Bee writes it um or uh), ben, bah, genre, du coup, en fait, tu vois, voilà
+  unsure: number; // je pense, je crois, peut-être, un peu, je sais pas
+  restarts: number; // starting over: "je je", "j'ai j'ai"
+}
+// The wearer's usual French, per 100 French words: the usual in this conversation's setting when it
+// has enough French words, else the usual over every setting, else none (the rules use their fixed
+// floors only). From GET /api/french's usual (src/hub/frenchStats.ts).
+export interface LiveFrenchUsual {
+  setting: "class" | "volunteering" | "practice" | "casual"; // this conversation's setting (class by the schedule)
+  source: "setting" | "all" | "none";
+  words: number;
+  englishPer100: number | null;
+  fillersPer100: number | null;
+  unsurePer100: number | null;
+  restartsPer100: number | null;
+}
+export interface LiveFrench {
+  lines: number;
+  words: number;
+  recent: FrenchCounts & { windowMs: number }; // the last LIVE_WINDOW_RECENT_MS
+  totals: FrenchCounts;
+  usual: LiveFrenchUsual;
+  rules: RuleState[]; // the fr-* rules
 }
 
 // Latency hops of one nudge, in this order (NUDGE_HOP_ORDER):
@@ -711,6 +746,7 @@ export interface LiveState extends Labelled {
   recentNudges: Nudge[]; // newest first, at most 10
   recentSkips: NudgeSkipped[]; // newest first, at most 10
   lastRecapId: string | null;
+  lastFrenchRecap?: FrenchRecap | null; // additive: present once a French recap exists
 }
 
 export interface ConversationStarted {
@@ -726,6 +762,36 @@ export interface ConversationEnded {
   wearerWords: number;
   otherLines: number;
   recap: "pending" | "skipped-short" | "skipped-french";
+  replay: boolean;
+  // The French recap (additive): present when at least a fifth of the wearer's words were French.
+  french?: FrenchRecap;
+}
+
+// The quick French recap at the end of a conversation: what to work on next time, from this
+// conversation's French counts against the usual (LiveFrenchUsual). Plain code, no model.
+export interface FrenchRecapHabit {
+  key: "fr:english" | "fr:fillers" | "fr:unsure" | "fr:restart";
+  label: string;
+  count: number;
+  per100: number; // per 100 French words in this conversation
+  usualPer100: number | null;
+  verdict: "better" | "typical" | "worse" | "no-baseline";
+}
+export interface FrenchRecap {
+  id: string; // "frc_..."
+  conversationId: string;
+  endedAt: number;
+  status: "ok" | "too little data"; // too little data: fewer than minWords French words
+  frenchWords: number;
+  minWords: number;
+  usual: LiveFrenchUsual;
+  habits: FrenchRecapHabit[]; // empty when status is "too little data"
+  focus: FrenchRecapHabit["key"] | null; // the habit to work on next time, or null
+  headline: string;
+  nextTime: string; // one plain sentence: what to work on next time
+  wristText: string; // <= WRIST_TEXT_MAX chars; sent only when live coaching is on and no English recap was made
+  delivery: { wrist: "scheduled" | "failed" | "replay" | "off" | "none"; todoId: string | null }; // none: not sent
+  nudges: { sent: number; skipped: number };
   replay: boolean;
 }
 
@@ -788,7 +854,7 @@ export interface CoachNow extends Labelled {
 }
 
 // POST /api/demo/live (demo only): replay a scripted Bee conversation for the synthetic wearer.
-export type DemoLiveScript = "story" | "monologue" | "short";
+export type DemoLiveScript = "story" | "monologue" | "short" | "french";
 export interface DemoLiveRequest {
   script?: DemoLiveScript; // default "story"
 }
@@ -944,6 +1010,16 @@ export interface CoachThresholds {
   like: { streakMin: number; windowMs: number; expectedMultiplier: number };
   monologue: { nudgeMs: number };
   recap: { minWearerWords: number; momentMaxWords: number; idleEndMs: number };
+  french?: FrenchThresholds; // additive: absent in older files, then the template's defaults apply
+}
+// The French rules (fr-*) and the French recap. A streak fires at max(streakMin, expectedMultiplier
+// x expected), expected = the usual French rate x the French words in the window.
+export interface FrenchThresholds {
+  nudge: boolean; // the fr-* rules start on with live coaching (each can still be turned off)
+  english: { streakMin: number; windowMs: number; expectedMultiplier: number };
+  fillers: { streakMin: number; windowMs: number; expectedMultiplier: number };
+  unsure: { streakMin: number; windowMs: number; expectedMultiplier: number };
+  recapMinWords: number; // fewer French words: the French recap says "too little data"
 }
 
 // Payloads by topic (besides seq and at)
