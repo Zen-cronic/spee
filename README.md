@@ -26,14 +26,12 @@ e 2 minutes. That streak gets one cue, then at least 3 minutes before any other 
 
 ## How it works
 
-```mermaid
-flowchart LR
-  W["Apple Watch<br/>Bee"] -->|"lines tagged as me"| H["Spee hub<br/>Node, one port"]
-  H -->|"Bee to-do + alarm"| W
-  A["Alexa skill"] <--> H
-  H <--> T["Fire TV app<br/>(Vega)"]
-  P["Phone page<br/>practice mic"] <--> H
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img src="docs/images/architecture-light.svg" alt="How Spee works. 1: Bee on my Apple Watch hears me and sends the hub my lines. 2: The Spee hub on my Mac counts my habits, grades every drill, decides when to nudge and keeps only my lines. It sends one cue to my wrist (3), drills to Alexa (4), my week to Fire TV and practice to the phone (5), and my stats to any assistant over MCP (6). Amazon Bedrock is optional: it drafts practice lines and, if I turn that on, rewords a recap.">
+</picture>
+
+The numbers match the steps below. Everything in the hub's card stays on my Mac, and each line says what leaves it.
 
 1. **Bee hears me.** `bee stream` sends the hub each line as Bee transcribes it, and Bee tags which lines are mine. Other voices are only counted, never stored. Bee's live tag named the wearer on 8 of 9 lines when we measured it on 2026-10-16 (FL-8 in `FRICTION_LOG.md`).
 2. **Plain code decides.** Fixed word lists and Bee's timing measure the habits. `src/hub/grade.ts` grades every drill and names the rule behind each verdict. A model (Claude on Amazon Bedrock) only drafts practice lines for vague answers and, if I turn it on, rewords a recap.
