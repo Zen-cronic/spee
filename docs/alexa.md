@@ -195,9 +195,9 @@ The server's `instructions` tell the model the two-turn rule: never wait for Bee
 - **Router.** `router.ts` is the keyword router, labelled on screen as the stand-in for Alexa+'s model. `dialog.ts` runs the same two-turn drill as the skill: an attempt, "checking with Bee", "how did I do?", the verdict, then the next card on a pass. A card someone else opened (the TV, the phone, `POST /api/card/open`) is picked up through `drill_status`: on connect and on the hub's card events it shows under "Say this", and a sentence said with no card known asks the hub first, so it becomes an attempt on that card (`submit_attempt`), never a new drill.
 - **Panels.** The JSON-RPC log shows every request and response. The hub SSE feed (`/api/events`) works only when the page is opened on this machine (or on the LAN with `--lan`); through the tunnel the gate allows `/mcp` alone. The feed shows statuses and scores, never Bee's text.
 
-## Real-device run (operator)
+## Real-device run
 
-These steps were prepared and not run here: they need the operator's tunnel. The tunnel exposes only what the gate allows: `POST /alexa`, `/p/*`, `/sim/*`, `/mcp` with the bearer token, and `/ws` with the pair token.
+These steps were prepared and not run here: they need your own tunnel. The tunnel exposes only what the gate allows: `POST /alexa`, `/p/*`, `/sim/*`, `/mcp` with the bearer token, and `/ws` with the pair token.
 
 1. **Tokens** (so they survive restarts), in the shell that will run the hub:
    ```bash

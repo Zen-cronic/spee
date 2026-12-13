@@ -35,7 +35,7 @@ The heartbeat remembers which meetings had their cue by a hash of the start time
 
 If Bee's official Agent Skill is installed, use it for the user's day, conversations, facts and to-dos in general. Use this skill for speaking practice. Two rules keep them from stepping on each other:
 
-- Don't write speaking goals as Bee facts yourself. The hub keeps exactly one goal fact and updates it; `goal` shows it. That holds when `goal` says the coach stopped trying too: the operator starts it over.
+- Don't write speaking goals as Bee facts yourself. The hub keeps exactly one goal fact and updates it; `goal` shows it. That holds when `goal` says the coach stopped trying too: the wearer starts it over.
 - Don't create wrist reminders about speaking with `bee todos create`. Use `cue`: the hub's queue applies the caps, the dedupe and quiet hours.
 
 ## Rules

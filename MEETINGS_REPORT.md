@@ -1,10 +1,10 @@
 # English communication coaching on meeting captions: method
 
-`npm run meetings` runs the English coach on caption transcripts of the operator's own video meetings (Google Meet live captions exported by Tactiq). This is a different ASR from Bee.
+`npm run meetings` runs the English coach on caption transcripts of my own video meetings (Google Meet live captions exported by Tactiq). This is a different ASR from Bee.
 
-**What is published.** This file describes the method only. The per-meeting results stay in the gitignored `out/meetings*.{md,json}`: they describe the operator's work meetings, so their dates, lengths, head counts and per-meeting numbers are not in the repository. The one meeting the public docs cite is the 2026-10-19 stand-up that Bee also heard, compared word for word in [`docs/instrument-check.md`](docs/instrument-check.md) (`FACTS.md` and the README quote those numbers).
+**What is published.** This file describes the method only. The per-meeting results stay in the gitignored `out/meetings*.{md,json}`: they describe my work meetings, so their dates, lengths, head counts and per-meeting numbers are not in the repository. The one meeting the public docs cite is the 2026-10-19 stand-up that Bee also heard, compared word for word in [`docs/instrument-check.md`](docs/instrument-check.md) (`FACTS.md` and the README quote those numbers).
 
-**Privacy.** The transcripts stay outside the repository and are read from their paths at run time. Only the operator's own lines are persisted, and only to gitignored `real/meetings.json` and `out/meetings*.{md,json}`. Other speakers contribute counts only: lines, words and start times. Their text, their names and the meeting title are never persisted.
+**Privacy.** The transcripts stay outside the repository and are read from their paths at run time. Only my own lines are persisted, and only to gitignored `real/meetings.json` and `out/meetings*.{md,json}`. Other speakers contribute counts only: lines, words and start times. Their text, their names and the meeting title are never persisted.
 
 ## Method
 
@@ -18,7 +18,7 @@
 - **Deterministic metrics** use the same English filler list (um, uh, filler-position "like", "you know") and hedge list as the Bee pipeline (`src/real/text.ts`).
 - **Talk habits** (`src/real/talk.ts`):
   - talk share by words, and by time estimated from caption start times;
-  - turns: consecutive caption lines by the operator are merged into one turn;
+  - turns: consecutive caption lines of mine are merged into one turn;
   - substantive turns (10 words or more) and backchannels (3 words or fewer);
   - average turn length and the longest monologue;
   - restarts, counted with um/uh ignored (so "the, uh, the" is one restart);

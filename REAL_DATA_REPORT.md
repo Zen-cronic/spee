@@ -1,6 +1,6 @@
 # Bee speech coach: real-data report
 
-Generated 2026-10-15 (about 12:30 EDT) by `npm run real`, on the operator's own Bee data (Apple Watch running Bee, Developer Mode, `@beeai/cli` 0.8.0, production API). `POC_REPORT.md` is kept unchanged as the historical mock-data run.
+Generated 2026-10-15 (about 12:30 EDT) by `npm run real`, on my own Bee data (Apple Watch running Bee, Developer Mode, `@beeai/cli` 0.8.0, production API). `POC_REPORT.md` is kept unchanged as the historical mock-data run.
 
 **Privacy.** This file holds aggregates only. It quotes no line, the wearer's or anyone else's, and names conversations by label rather than by Bee id. All real text lives in gitignored `real/`, `out/` and `cache/`. See "Leak check" at the end.
 
@@ -32,7 +32,7 @@ The thesis was: **your real speech → your specific errors → spaced drills �
 **Gates for tonight (2026-10-15):**
 
 1. **Kill test 2:** at least 7 of 10 planted errors SURVIVED in the Day-1 voice note (`npm run day1`).
-2. **Class night:** `npm run class` on the 18:00 EDT class yields at least 5 verified French drills, at least 70% of which hold up when the operator reads them.
+2. **Class night:** `npm run class` on the 18:00 EDT class yields at least 5 verified French drills, at least 70% of which hold up when I read them.
 
 If gate 1 fails, voice notes are not a usable French drill channel. The coach then runs on conversations only (the wearer filter), and voice notes are used only for English re-performance checks. If gate 2 fails on a full 2-hour class, the French product has too little signal per day for a 7-day demo, so pivot the story to English communication coaching plus vocabulary moments.
 
@@ -60,7 +60,7 @@ If gate 1 fails, voice notes are not a usable French drill channel. The coach th
 - **Agent's provisional read** (not ground truth): about 15 of the French session's 53 wearer-labelled lines are not the wearer (28%), plus about 8 ambiguous ones. That is roughly 10–15% of all wearer-labelled lines. Against that read:
   - **Precision ≈ 9/9.** Every flagged line looks like another voice.
   - **Recall ≈ 9/15 (60%).** Missed lines are short, garbled fragments without assistant phrasing. Caveat: the rules were developed on this same conversation, so these numbers are in-sample and optimistic.
-- **Operator labelling (pending):** `out/mislabel-sample.md` holds 39 lines: all 9 flagged lines, 20 unflagged lines from the French session and 10 from the other conversations. The detector's verdict is hidden from the sheet. `npm run mislabel:score` turns the labels into precision and recall.
+- **Labelling by hand (pending):** `out/mislabel-sample.md` holds 39 lines: all 9 flagged lines, 20 unflagged lines from the French session and 10 from the other conversations. The detector's verdict is hidden from the sheet. `npm run mislabel:score` turns the labels into precision and recall.
 - **Effect of mislabels:** they dilute the measurements. Counting the flagged lines lowers the French filler rate from 3.40 to 2.64 per 100 words (−22%), because assistant speech is fluent. Flagged lines never become drills.
 
 ## 2. Filler, hedge and error survival

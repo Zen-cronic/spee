@@ -54,7 +54,7 @@ POST /api/coach/cue -> cue (live/cue.ts) -> wrist (kind "cue")                  
 | `src/hub/live/demoScripts.ts` | Synthetic scripts for "Ada" (`story`, `monologue`, `short`) |
 | `src/hub/setup.ts` | `DemoDirector.replayConversation`: Bee-shaped replay events |
 | `scripts/demo-replay.ts` | `npm run demo:replay`: the whole story with a hop timeline |
-| `scripts/wrist-probe.ts` | `npm run wrist:probe`: operator-run Watch alarm probe |
+| `scripts/wrist-probe.ts` | `npm run wrist:probe`: a Watch alarm probe you run by hand |
 | `scripts/checks/live.ts` | The live assertions in `npm run contract:check` |
 
 ## Rules (thresholds from the principles file)
@@ -270,7 +270,7 @@ Every conversation gets a setting, so the coach compares like with like: **Meeti
 
 ## Coaching principles
 
-`coach/principles.local.md` (the operator's notes, gitignored) wins over the committed generic template.
+`coach/principles.local.md` (your own notes, gitignored) wins over the committed generic template.
 
 - **Thresholds** come from its final fenced JSON block. A block that does not parse falls back to the template's numbers.
 - **The rubric text** is held in memory and injected into the optional recap prompt only. It is never logged, served, published or written to disk.
@@ -318,7 +318,7 @@ Turn it off with `npm run hub -- --no-mask` or `HUB_MASK=0`; health then says `"
   Turn live mode on first, or the streaks are skipped with reason `off`.
 - **`npm run demo:replay`** runs the whole story in-process (no Bee, no Watch, no AWS) at pace 0.05 and prints story-time beats with the nudge hops: Bee tag 5.9 s, detection, to-do 1.45 s, alarm 10 s, so the **Watch buzzes about 17.4 s after Ada stopped speaking**. It then prints the recap and "how am I doing?". Use `--pace 1` for real time and `--script all` for the three scripts.
 
-## Real-device run (operator)
+## Real-device run
 
 Before you start: an authenticated `bee` CLI (`bee me` works), the Watch running Bee, `real/` data present, and the clock in EDT.
 
@@ -329,7 +329,7 @@ Before you start: an authenticated `bee` CLI (`bee me` works), the Watch running
    4. Run `npm run wrist:probe -- --cleanup`.
    5. If 10 s is unreliable, set `NUDGE_ALARM_LEAD_S` to the shortest lead that buzzed every time.
 2. **Start the hub:** `npm run hub` (live: `bee stream` spawned, wrist = Bee to-dos). Optionally add `COACH_RECAP_LLM=1` for model phrasing, or `COACH_WRIST=replay` for a dry run with no to-dos. Check `curl -s localhost:8791/api/health`: the live plugin should show `status: "ready"`, `wrist: bee-todo`.
-3. **Turn live coaching on:** say "Alexa, turn on live coaching", or run `curl -s -X POST localhost:8791/api/live/mode -H 'content-type: application/json' -d '{"enabled":true,"minutes":60,"by":"operator"}'`. It lasts 60 min.
+3. **Turn live coaching on:** say "Alexa, turn on live coaching", or run `curl -s -X POST localhost:8791/api/live/mode -H 'content-type: application/json' -d '{"enabled":true,"minutes":60,"by":"me"}'`. It lasts 60 min.
 4. **Talk:**
    1. Keep Bee recording on the Watch and the **iPhone locked**.
    2. Talk with someone for at least a minute. The warm-up is 60 s, and quiet hours run from 22:00 to 08:00.
@@ -356,7 +356,7 @@ These write to your Bee account: **one goal fact** and **one or two to-dos** (cu
 1. **The read-only spike (before any write):** `npx tsx src/hub/live/factsParse.ts inspect`. It runs `bee facts list --limit 5 --json`, the same with `--unconfirmed`, and `bee insights list --limit 5 --json`, and prints only each output's shape (keys, value types, array lengths) and what the readers made of it (`parsed.count`, confirmed flags, `cursor`), never a fact's text. If `output.shape` shows items with an `id` but `parsed.count` is 0, the readers need adjusting: share the shape lines, never the raw output.
 2. **Start the hub:** `COACH_FACTS=1 COACH_CUES=1 npm run hub`. The live plugin's health note ends `Bee facts: live (pending); cues: on`.
 3. **The one fact.** Say "Alexa, ask Speech Coach to quiz me", then say the line. After Bee's pass, within about a minute, `curl -s localhost:8791/api/coach/facts` shows `"status": "synced"` and `goal.factId`. Check that one fact only with `bee facts get <factId> --json` (not `bee facts list`, which prints every fact, and facts can name other people).
-4. **The one cue.** With the iPhone locked and Bee recording, run `node skills/speaking-coach/scripts/coach.mjs cue --in 0` (or `curl -s -X POST localhost:8791/api/coach/cue -H 'content-type: application/json' -d '{"inMinutes":0,"by":"operator"}'`). The Watch buzzes about 10 s later. Note `wrist.todoId` in the answer. Running it again within 10 min answers `deduped: true` and makes no second to-do.
+4. **The one cue.** With the iPhone locked and Bee recording, run `node skills/speaking-coach/scripts/coach.mjs cue --in 0` (or `curl -s -X POST localhost:8791/api/coach/cue -H 'content-type: application/json' -d '{"inMinutes":0,"by":"me"}'`). The Watch buzzes about 10 s later. Note `wrist.todoId` in the answer. Running it again within 10 min answers `deduped: true` and makes no second to-do.
 5. **Restart the hub:** no second fact (`real/live/facts.json` keeps the id), and within 10 min of the cue's alarm it is still deduped (`real/live/cues.json`).
 6. **Undo.**
    - The cue to-do deletes itself 10 min after its alarm. To remove it at once: `bee todos delete <todoId> --json`.

@@ -1,6 +1,6 @@
 # Spee on Fire TV, and the phone page
 
-Packet B of the coach hub (contract v2, [`docs/CONTRACT.md`](CONTRACT.md)). The TV app is a 10-foot app that shows:
+The TV side of the coach hub (contract v2, [`docs/CONTRACT.md`](CONTRACT.md)). The TV app is a 10-foot app that shows:
 
 - the week's habit rates from Bee;
 - the pre-registered transfer result;
@@ -72,7 +72,7 @@ vega run-app tv/vega/build/x86_64-release/speakingmirror_x86_64.vpkg com.beecoac
 
 First run on hardware 2026-10-20 (Fire TV Stick, `armv7l`, Vega OS 2.0 "TV Ship/63"), connected over Wi-Fi. The steps:
 
-1. **Developer mode (once; a browser sign-in, so the operator does it).**
+1. **Developer mode (once, with a browser sign-in).**
    - On the stick: Settings → My Fire TV → About, highlight the device name and press the centre button 7 times.
    - Settings → My Fire TV → Developer Options → Developer Mode → Continue. A 6-digit code appears; it expires in 5 minutes.
    - On the dev machine: `vega devmode login` (signs in with the Amazon developer account), then `vega devmode enable-device --code <code>`. The stick reboots.
@@ -188,12 +188,12 @@ Check installs with the component name `com.beecoach.mirror.main`: `is-app-insta
 | Rate | Syllable nuclei are peaks of the 10 ms level envelope (smoothed over 50 ms, at least 3 dB prominence, 100 ms apart) over the last 5 s; wpm = syllables/s × 60 / 1.5 | 4 Hz amplitude-modulated noise reads 4.00 syllables/s; 6 Hz reads 5.4–6.6; steady noise reads below 0.5 |
 | Pauses | Silent runs of 250 ms or more between stretches of speech. Silence is 25 dB under the 90th-percentile level, never below −60 dBFS. Leading and trailing silence do not count | Gaps of 300, 100 and 600 ms give pauses of exactly [300, 600] ms |
 
-## Mic check (for the operator, iPhone Safari)
+## Mic check (iPhone Safari)
 
 The question: can Web Speech recognition and `getUserMedia` run at the same time? Practice mode wants both: the mic stream for the meters, and recognition for the captions.
 
 1. Start the hub (`npm run hub -- --demo`) and build the pages (`npm run tv:web:build && npm run web:phone:build`).
-2. Run `ngrok http 8791` yourself (the agent may not start tunnels). iPhone Safari only allows the mic on https: a LAN `http://192.168…` page will report "Secure page: no".
+2. Run `ngrok http 8791`. iPhone Safari only allows the mic on https: a LAN `http://192.168…` page will report "Secure page: no".
 3. Set `PUBLIC_BASE_URL=https://<your-ngrok-host>` before starting the hub, so the TV's QR code carries the https link and the pair token. Open `http://127.0.0.1:8791/tv/`, go to Pair phone, and scan the QR code with the iPhone.
    - Without pairing, `https://<ngrok-host>/p/` shows a join screen with an "open the mic check" link.
 4. On the phone, tap **Mic check**.
@@ -222,7 +222,7 @@ Desktop headless Chrome has no speech service, so in the automated run part 1 fa
 
 ## Known limits
 
-- The real-stick run and the iPhone mic check are operator steps (devmode login; a tunnel).
+- The real-stick run and the iPhone mic check are done by hand (a developer-mode sign-in, a tunnel).
 - The syllable-rate wpm is an estimate from the level envelope. It assumes 1.5 syllables per word, so it reads slow speakers of long words low. Bee's wpm, from real timing, stays the reference for real speech.
 - Pitch exists only in practice: Bee stores no audio.
 - On Vega, Left and Right move platform focus inside the tab row but do not wrap to switch screens at the ends; OK on a tab does.

@@ -104,4 +104,4 @@ Spee started as a go/no-go proof of concept: find the wearer's real recurring sp
 
 ## Private data
 
-`fixtures/private/` (gitignored) may hold the operator's real, confidential transcripts. They are used only for the real-speech check (T6). Their text is written only to `out/` and `cache/`, which are also gitignored. It never goes into the report, the fixtures, the README or this page.
+`fixtures/private/` (gitignored) may hold the wearer's real, confidential transcripts. They are used only for the real-speech check (T6). Their text is written only to `out/` and `cache/`, which are also gitignored. It never goes into the report, the fixtures, the README or this page.
