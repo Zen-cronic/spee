@@ -1,0 +1,185 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "spee french",
+      "modelConfiguration": {
+        "fallbackIntentSensitivity": {
+          "level": "LOW"
+        }
+      },
+      "intents": [
+        {
+          "name": "TodaysLessonsIntent",
+          "samples": [
+            "today's lessons",
+            "my lessons",
+            "read my lessons",
+            "what are today's lessons",
+            "today's French",
+            "my French lessons",
+            "what's new today",
+            "new lessons"
+          ]
+        },
+        {
+          "name": "DueReviewIntent",
+          "samples": [
+            "what's due",
+            "what is due",
+            "what's due for review",
+            "my reviews",
+            "what do I need to review",
+            "reviews due",
+            "what should I review"
+          ]
+        },
+        {
+          "name": "DrillIntent",
+          "samples": [
+            "drill me",
+            "quiz me",
+            "start a drill",
+            "let's practise",
+            "let's practice",
+            "practise my French",
+            "practice my French",
+            "start practising",
+            "start practicing"
+          ]
+        },
+        {
+          "name": "HowDidIDoIntent",
+          "samples": [
+            "how did I do",
+            "did I pass",
+            "how was that",
+            "what did Bee say",
+            "how did my last line go"
+          ]
+        },
+        {
+          "name": "HabitsIntent",
+          "samples": [
+            "my habits",
+            "my French habits",
+            "how are my habits",
+            "how is my French",
+            "how's my French this week",
+            "habit trends"
+          ]
+        },
+        {
+          "name": "LastRecapIntent",
+          "samples": [
+            "my last recap",
+            "last recap",
+            "how did my last conversation go",
+            "my last conversation",
+            "recap my last conversation"
+          ]
+        },
+        {
+          "name": "AttemptIntent",
+          "slots": [
+            {
+              "name": "attempt",
+              "type": "ATTEMPT_TEXT"
+            }
+          ],
+          "samples": [
+            "{attempt}"
+          ]
+        },
+        {
+          "name": "AMAZON.NextIntent",
+          "samples": [
+            "skip",
+            "skip this one",
+            "next one",
+            "another one"
+          ]
+        },
+        {
+          "name": "AMAZON.RepeatIntent",
+          "samples": [
+            "say it again",
+            "one more time",
+            "repeat that"
+          ]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": [
+            "what can I say"
+          ]
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": [
+            "I'm done",
+            "that's enough"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "ATTEMPT_TEXT",
+          "values": [
+            {
+              "name": {
+                "value": "je dois acheter du lait"
+              }
+            },
+            {
+              "name": {
+                "value": "on se voit samedi"
+              }
+            },
+            {
+              "name": {
+                "value": "le bus était en retard"
+              }
+            },
+            {
+              "name": {
+                "value": "je vais au travail à pied"
+              }
+            },
+            {
+              "name": {
+                "value": "il fait froid ce matin"
+              }
+            },
+            {
+              "name": {
+                "value": "on mange ensemble ce soir"
+              }
+            },
+            {
+              "name": {
+                "value": "j'ai fini mes devoirs"
+              }
+            },
+            {
+              "name": {
+                "value": "la réunion est à midi"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
