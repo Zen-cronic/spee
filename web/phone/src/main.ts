@@ -14,6 +14,7 @@ import { startCapture, captureSupported, type Capture } from "./audio.js";
 import { PRODUCT_NAME } from "./brand.js";
 import { envReport, reportText, runPhase } from "./miccheck.js";
 import { ProsodyEngine, type MeterCore } from "./prosody.js";
+import { createFrench } from "./frenchView.js";
 import { createProgress } from "./progressView.js";
 import { dictation, listen, speechCtor, type Listener } from "./speech.js";
 import { captionOf, countWords, failLine, meterFrame, newTakeId, parseJoin, sessionOverLine, speechLang, takeSummary, wsProtocols, wsUrl, type MicPhase, type MicVerdict } from "./take.js";
@@ -54,6 +55,8 @@ function show(mode: Mode | "join") {
   });
   if (mode === "progress") progress.open();
   else progress.hide();
+  if (mode === "progress") french.open();
+  else french.hide();
 }
 
 const progress = createProgress({
@@ -65,6 +68,8 @@ const progress = createProgress({
     window.scrollTo(0, 0);
   },
 });
+// Your French week, the section right after Progress (src/frenchView.ts)
+const french = createFrench({ after: $("progress"), token: () => join.k });
 
 // Drill
 
@@ -90,6 +95,7 @@ function renderStages() {
 
 function onEvent(topic: string, p: Record<string, any>) {
   progress.onEvent(topic, p);
+  french.onEvent(topic, p);
   if (topic === "hub.state") {
     const h = p as unknown as HubState;
     card = h.openCard;
@@ -370,6 +376,7 @@ async function connect(code: string) {
   let dropped = false;
   client.on("open", () => {
     if (dropped) progress.onReconnect();
+    if (dropped) french.onReconnect();
     dropped = false;
     room = client?.code ?? code;
     setConn(`Paired · ${room}`, "ok");

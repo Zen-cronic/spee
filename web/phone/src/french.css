@@ -1,0 +1,49 @@
+/* The French section of Progress (frenchView.ts), in the page's own tokens (style.css :root). Each
+   French habit keeps its English twin's hue class (hue-fillers, hue-hedges, hue-restart, hue-vague).
+   Lime is only "lower than your usual", coral only "higher"; "about the same" and "too little data"
+   are quiet outlined pills, as the TV's French tab shows them. */
+#progress-fr { --rule: rgba(255, 240, 220, 0.09); margin-top: 24px; }
+.fr-card .pg-head h2 { font-size: 22px; }
+.fr-stats { display: flex; gap: 12px; margin-top: 12px; }
+.fr-stats > div { flex: 1; display: flex; flex-direction: column; }
+.fr-stats b { font-size: 40px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fr-stats b.none { color: var(--faint); }
+.fr-stats small { color: var(--dim); font-size: 14px; }
+.fr-need { display: flex; align-items: baseline; gap: 12px; margin-top: 12px; }
+.fr-need b { font-size: 48px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fr-need span { color: var(--text); font-weight: 600; line-height: 1.3; }
+.fr-hidden { margin-top: 12px; }
+.fr-hidden b { display: block; font-size: 18px; }
+.fr-hidden span { display: block; color: var(--dim); }
+.fr-basis { color: var(--dim); margin-top: 10px; }
+.fr-rows { margin-top: 10px; }
+/* the verdict sits under the habit's name, so the pill never wraps at phone width */
+.fr-row { align-items: flex-start; }
+.fr-row .pg-dot { margin-top: 7px; }
+.fr-verdict { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.fr-nums { color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.fr-pill { white-space: nowrap; border-radius: 999px; padding: 4px 12px; font-weight: 700; font-size: 14px; text-align: center; }
+.fr-pill.good { background: var(--lime); color: var(--lime-ink); }
+.fr-pill.bad { background: var(--coral); color: var(--coral-ink); }
+.fr-pill.same { box-shadow: inset 0 0 0 2px rgba(255, 240, 220, 0.28); color: var(--text); }
+.fr-pill.thin { box-shadow: inset 0 0 0 2px var(--line); color: var(--dim); }
+
+/* Hide my numbers: a labelled switch, 44 px tall to tap */
+.fr-toggle { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.fr-toggle-text { flex: 1; min-width: 0; }
+.fr-toggle-text b { display: block; }
+.fr-toggle-text small { display: block; color: var(--dim); font-size: 14px; line-height: 1.35; }
+.fr-switch { flex: none; position: relative; width: 64px; min-height: 40px; height: 40px; padding: 0; background: var(--surface2); box-shadow: inset 0 0 0 2px var(--line); }
+.fr-switch .fr-knob { position: absolute; top: 6px; left: 6px; width: 28px; height: 28px; border-radius: 50%; background: var(--dim); transition: left 0.15s ease; }
+.fr-switch.on { background: var(--lime); box-shadow: none; }
+.fr-switch.on .fr-knob { left: 30px; background: var(--lime-ink); }
+@media (prefers-reduced-motion: reduce) { .fr-switch .fr-knob { transition: none; } }
+.fr-error { color: var(--text); font-size: 14px; margin-top: 8px; }
+
+.fr-finding { font-size: 19px; line-height: 1.3; font-weight: 600; margin-top: 8px; }
+/* the before/after note: the foot of the card, under a hairline */
+.fr-note { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.fr-note b { font-size: 14px; }
+.fr-note p { margin: 2px 0 0; color: var(--dim); font-size: 14px; }
+.fr-wide { width: 100%; margin-top: 4px; }
+.fr-how { background: var(--surface); border-radius: 22px; padding: 18px; margin: 12px 0; }
