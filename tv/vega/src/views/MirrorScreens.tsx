@@ -7,6 +7,7 @@ import { useMirror } from '../mirror/useMirror';
 import { backAction, type ScreenView } from '../mirror/reducer';
 import { asOfLine } from '../mirror/format';
 import { C, F, SAFE, T } from '../theme';
+import { FrenchView } from './FrenchView';
 import { LiveView } from './LiveView';
 import { PairingView } from './PairingView';
 import { PracticeView } from './PracticeView';
@@ -15,7 +16,7 @@ import { TransferView } from './TransferView';
 import { WeekView } from './WeekView';
 
 /**
- * Spee on the TV: one hub connection, five screens, the recap overlay. Shared verbatim by the
+ * Spee on the TV: one hub connection, six screens, the recap overlay. Shared verbatim by the
  * web TV and the Vega app; the platform passes its MirrorConfig. Screens switch by themselves on
  * hub events; the remote's tabs (row 0) and Left/Right at the row ends switch them by hand.
  */
@@ -53,6 +54,9 @@ export function MirrorScreens({ config }: { config: MirrorConfig }) {
   switch (s.view) {
     case 'transfer':
       screen = <TransferView transfer={m.transfer} memory={m.memory} />;
+      break;
+    case 'french':
+      screen = <FrenchView french={m.french} />;
       break;
     case 'live':
     case 'drill':

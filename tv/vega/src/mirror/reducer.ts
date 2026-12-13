@@ -45,8 +45,9 @@ import type {
 } from '../contract';
 import { gradeFailure, withBee, type GradeFailure } from './format';
 
-export type ScreenView = MirrorView | 'pair';
-export const SCREEN_VIEWS: ScreenView[] = ['week', 'transfer', 'live', 'practice', 'pair'];
+// 'french' and 'pair' are the TV's own tabs: the hub never switches to them (mirror.focus names MirrorView only).
+export type ScreenView = MirrorView | 'pair' | 'french';
+export const SCREEN_VIEWS: ScreenView[] = ['week', 'transfer', 'french', 'live', 'practice', 'pair'];
 
 export const GAP_WAIT_MS = 1500;
 export const MAX_PENDING = 64;

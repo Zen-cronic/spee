@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { BridgeClient } from 'vega-voice-bridge';
 import type { HubState, InstrumentResponse, LiveState, PracticeMeters, Recap, RecapList, SettingResponse, SettingsResponse, StatsResponse, TransferResponse } from '../contract';
 import { memoryAfterFetch, nextSetting, type BeeMemoryIn } from './format';
+import type { FrenchIn } from './french';
 import { initialMirror, mirrorReducer, type ScreenView } from './reducer';
 import { createSettingSender } from './settingSender';
 
@@ -51,6 +52,8 @@ export function useMirror(cfg: MirrorConfig) {
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   // Bee memory (GET /api/coach/facts): the coach's goal fact in Bee and Bee's counts; null hides the row
   const [memory, setMemory] = useState<BeeMemoryIn | null>(null);
+  // Your French week (GET /api/french), for the French tab; a hub without it leaves the tab saying so
+  const [french, setFrench] = useState<FrenchIn | null>(null);
   const [rttMs, setRttMs] = useState<number | null>(null);
   const clientRef = useRef<BridgeClient | null>(null);
   const meterBuf = useRef<PracticeMeters[]>([]);
@@ -111,6 +114,8 @@ export function useMirror(cfg: MirrorConfig) {
     // optional too: a hub without it (404), or with it off, leaves the Bee memory row hidden; a
     // failed refetch keeps the last good one, as the stats, transfer and settings refetches do
     void getJson<BeeMemoryIn>(`${cfg.httpBase}/api/coach/facts`).then((r) => alive && setMemory((have) => memoryAfterFetch(have, r)));
+    // "hide my numbers" also sends stats.updated, so the French tab follows it here
+    void getJson<FrenchIn>(`${cfg.httpBase}/api/french`).then((r) => alive && r && r.week && setFrench(r));
     return () => {
       alive = false;
     };
@@ -173,7 +178,7 @@ export function useMirror(cfg: MirrorConfig) {
 
   const show = useCallback((view: ScreenView) => dispatch({ type: 'show', view }), []);
   const dismissRecap = useCallback(() => dispatch({ type: 'dismissRecap' }), []);
-  return { state, status, code, joinUrl, mics, partial, stats, transfer, captions, settings, memory, rttMs, show, dismissRecap, cycleSetting };
+  return { state, status, code, joinUrl, mics, partial, stats, transfer, captions, settings, memory, french, rttMs, show, dismissRecap, cycleSetting };
 }
 
 export type Mirror = ReturnType<typeof useMirror>;

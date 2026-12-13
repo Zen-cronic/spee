@@ -8,13 +8,14 @@ import { BrandMark } from './BrandMark';
 export const TAB_LABEL: Record<ScreenView, string> = {
   week: 'Today',
   transfer: 'Progress',
+  french: 'French',
   drill: 'Live',
   live: 'Live',
   practice: 'Practice',
   recap: 'Recap',
   pair: 'Pair phone',
 };
-export const TABS: ScreenView[] = ['week', 'transfer', 'live', 'practice', 'pair'];
+export const TABS: ScreenView[] = ['week', 'transfer', 'french', 'live', 'practice', 'pair'];
 
 /** Top line: the wordmark, the screen tabs in one pill group (remote row 0), and the phone status. */
 export function TopBar({ view, onShow, right, rightTone }: { view: ScreenView; onShow: (v: ScreenView) => void; right?: string | null; rightTone?: 'ok' | 'warn' }) {

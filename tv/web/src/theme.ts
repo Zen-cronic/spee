@@ -65,11 +65,17 @@ export const HABIT_HUE: Record<string, Hue> = {
   restart: { hue: '#f5a8d0', tint: '#36202c', deep: '#97306a' },
   restarts: { hue: '#f5a8d0', tint: '#36202c', deep: '#97306a' },
 };
+// French habits take the hue of their English twin (unsure words are the hedges), and English words
+// in your French take the quiet grey. No new colour: the French tab reads in the same palette.
+HABIT_HUE['fr:fillers'] = HABIT_HUE.fillers!;
+HABIT_HUE['fr:unsure'] = HABIT_HUE.hedges!;
+HABIT_HUE['fr:restart'] = HABIT_HUE.restart!;
+HABIT_HUE['fr:english'] = HABIT_HUE.vague!;
 const NO_HUE: Hue = { hue: C.dim, tint: C.surface, deep: C.inkDim };
 /** A habit key's hue ('hedge:...' and 'filler:...' keys take their family's). */
 export function habitHue(key: string | null | undefined): Hue {
   const k = key ?? '';
-  return HABIT_HUE[k] ?? (k.startsWith('hedge') ? HABIT_HUE.hedges! : k.startsWith('filler') ? HABIT_HUE.fillers! : NO_HUE);
+  return HABIT_HUE[k] ?? (k.startsWith('fr:filler') ? HABIT_HUE.fillers! : k.startsWith('fr:unsure') ? HABIT_HUE.hedges! : k.startsWith('hedge') ? HABIT_HUE.hedges! : k.startsWith('filler') ? HABIT_HUE.fillers! : NO_HUE);
 }
 
 /** Type scale. Fire TV guidance: body text at least 28 px at 1080p. Only labels use 24 px. */
