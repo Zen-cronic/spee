@@ -27,6 +27,7 @@
     "contract:check": "tsx scripts/contract-check.ts",
     "demo:fixtures": "tsx scripts/build-demo-fixtures.ts",
     "hub:cards": "tsx scripts/hub-cards.ts",
+    "lessons": "tsx scripts/lessons.ts",
     "contract:fixtures": "tsx scripts/contract-v2-examples.ts",
     "tv:web:dev": "npm --prefix tv/web run dev",
     "tv:web:build": "npm --prefix tv/web run build",

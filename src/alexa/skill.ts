@@ -302,7 +302,7 @@ export const ONE_SHOT_MATCH = 0.5;
 export function matchDueLine(said: string, cards: CardView[], min = ONE_SHOT_MATCH): { card: CardView; score: number } | null {
   let best: { card: CardView; score: number } | null = null;
   for (const card of cards) {
-    if (!card.dueNow) continue;
+    if (!card.dueNow || card.lang !== "en") continue; // Alexa speaks en-CA: English cards only
     const score = similarity(said, card.resay, card.lang);
     if (score >= min && (!best || score > best.score)) best = { card, score };
   }

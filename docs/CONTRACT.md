@@ -717,7 +717,7 @@ A tunnel (`ngrok http 8791`, run by the operator) would expose the wearer's word
   | `GET`/`HEAD` `/p/*`, `/sim/*` | always (static files only) |
   | `/mcp` (any method) | `Authorization: Bearer $MCP_TOKEN`; `OPTIONS` without it |
   | `/ws` WebSocket upgrade | the pair token: the subprotocol `k.<base64url(PAIR_TOKEN)>` offered next to `speaking-mirror` (the phone page), or `?k=$PAIR_TOKEN` |
-  | `GET /api/stats`, `GET /api/transfer`, `GET /api/recaps`, `GET /api/french`, `GET /api/display` (exact paths; not `/api/recaps/<id>`) | the pair token in the header `x-pair-token: <base64url(PAIR_TOKEN)>` (the phone page's Progress tab, French section included). Never in the URL: `?k=` does not open them. The Origin check still runs before this, so a foreign page holding the token gets `403 forbidden_origin` |
+  | `GET /api/stats`, `GET /api/transfer`, `GET /api/recaps`, `GET /api/french`, `GET /api/display`, `GET /api/lessons` (exact paths; not `/api/recaps/<id>` or `/api/lessons/settings`) | the pair token in the header `x-pair-token: <base64url(PAIR_TOKEN)>` (the phone page's Progress tab, French section included, and its Lessons tab). Never in the URL: `?k=` does not open them. The Origin check still runs before this, so a foreign page holding the token gets `403 forbidden_origin` |
   | anything else | never: `403 {"error":"forbidden","message":"..."}`; a refused upgrade gets a 403 line and its socket destroyed |
 
 - **Trusted** requests (loopback, or LAN with `--lan`) are not gated by the table above. The TV joins `/ws` without `k`. MCP from a trusted client needs no token, and a plugin must not weaken the gate for public requests.
@@ -730,7 +730,7 @@ A tunnel (`ngrok http 8791`, run by the operator) would expose the wearer's word
 - **Tokens.** `PAIR_TOKEN` and `MCP_TOKEN` come from the environment. When one is unset, the hub reuses the one an earlier start saved in `<stateDir>/tokens.json` (gitignored, mode 0600), or generates a random one and saves it there; `--rotate-tokens` makes new ones. Neither token is ever printed in full: a newly generated or reused one is printed as its last 4 characters only (`hub: PAIR_TOKEN is unset; generated: …abcd`). Pair a phone with the TV QR code, read a token from `tokens.json`, or export your own. Tokens never appear in an HTTP response, an event or a log line. The one exception is by design: the pair token is in the bridge `welcome.joinUrl` of an **authenticated** peer (the TV needs it for the QR code). A peer is authenticated when it presented the pair token, or when it is trusted and its `Origin` is allowed or absent. Any other peer gets `welcome.joinUrl` without `#k=`. `/api/health` reports only whether each token came from `env` or was `generated`.
 - **`PUBLIC_BASE_URL`** (for example the ngrok `https://` origin) is the base of the phone join URL. `welcome.joinUrl` is `<PUBLIC_BASE_URL or http://<lan-ip>:<port>>/p/<code>#k=<PAIR_TOKEN>` (the `#k=` part for authenticated peers only); the TV turns it into a QR code. The token rides in the URL fragment, which the browser never sends to a server, so it stays out of tunnel logs; the phone page reads it (or an older `?k=`), removes it from the address bar, and connects to `wss://<host>/ws` (or `ws://` on the LAN) offering the subprotocols `speaking-mirror` and `k.<base64url(k)>`, so the token is in no URL a proxy or tunnel logs (the bridge may select only `speaking-mirror`, so the hub answers with it and never with the token, whatever order the subprotocols come in; a tunnel's request inspector still shows request headers). Hub logs carry paths only, never a query string.
 - **Bridge frames are validated before the bridge sees them** (`src/hub/bridgeGuard.ts`): field types and lengths per message type, at most 256 kB per frame, one `hello` per socket, and no binary frames. A refused frame gets `{"type":"error","code":"bad-message"}`, and a socket-level error closes that socket only. A screen's malformed room code is dropped, so it gets a fresh room. A `clientId` that the other role already holds in that room is refused. A peer with more than 256 kB queued misses `practice.meters` frames, and one above 4 MB is disconnected. A room with no screen (its TV left) is closed by the bridge after 60 s, and a phone still in it is told the room closed.
-- **SSE and `/api/*` are trusted-only** (loopback, or the LAN with `--lan`), except the five paired reads above. With the pair token they answer a phone through the tunnel, or on the LAN without `--lan`, so the phone's Progress tab shows the same week, before and after, recaps and French week as the TV (masked like every JSON answer). The token opens nothing else: `/api/live`, `/api/settings`, `/api/instrument`, SSE, health and every write stay trusted-only, `POST /api/display` ("hide my numbers") and `POST /api/french/setting` included, so a phone through the tunnel shows the French week but cannot change those settings. The simulator shows the SSE feed only when it is opened on the LAN. Opened through the tunnel, it uses `/mcp` alone. It takes the MCP token from its URL fragment (`/sim/#t=<MCP_TOKEN>`, which is never sent to a server) or from a prompt.
+- **SSE and `/api/*` are trusted-only** (loopback, or the LAN with `--lan`), except the six paired reads above. With the pair token they answer a phone through the tunnel, or on the LAN without `--lan`, so the phone's Progress tab shows the same week, before and after, recaps and French week as the TV, and its Lessons tab shows the French lessons (masked like every JSON answer). The token opens nothing else: `/api/live`, `/api/settings`, `/api/lessons/settings`, `/api/instrument`, SSE, health and every write stay trusted-only, `POST /api/display` ("hide my numbers"), `POST /api/french/setting`, `POST /api/lessons/settings` and `DELETE /api/lessons/context` included, so a phone through the tunnel shows the French week and lessons but cannot change those settings (the Lessons tab's context switch then says the setting can be changed on the computer that runs Spee). The simulator shows the SSE feed only when it is opened on the LAN. Opened through the tunnel, it uses `/mcp` alone. It takes the MCP token from its URL fragment (`/sim/#t=<MCP_TOKEN>`, which is never sent to a server) or from a prompt.
 
 ## Plugins (`src/hub/plugin.ts`, `src/hub/plugins.ts`)
 
@@ -1160,6 +1160,34 @@ GET /api/settings (SYNTHETIC demo, trimmed)
 
 POST /api/sessions/demo-bee-1017/setting {"setting": "meeting"}
 { "id": "demo-bee-1017", "tag": { "setting": "meeting", "source": "you", "confidence": "high", "reasons": ["you"] }, "recapIds": [] }
+```
+
+### French lessons: `GET /api/lessons`, `GET`/`POST /api/lessons/settings`, `DELETE /api/lessons/context`
+
+Small French lessons from the wearer's own lines (`src/lessons/`). `npm run lessons` builds them (the hub never calls a model in a request); the hub serves them. Live, packets are read from `<stateDir>/lessons/packets.json` on each request; demo mode serves synthetic packets (`src/lessons/demo.ts`).
+
+| Route | Query or body | 200 | Errors |
+|---|---|---|---|
+| `GET /api/lessons` (paired read) | `date=YYYY-MM-DD` (optional; else the latest 50) | `LessonsResponse` (`src/lessons/types.ts`), packets latest at the top | `400 bad_date` |
+| `GET /api/lessons/settings` | | `LessonSettingsResponse {context, perDay, contextDays, explain, storedContext}` | |
+| `POST /api/lessons/settings` | `{context?: "on"\|"off", perDay?: 1-60, contextDays?: 1-90}` | the new `LessonSettingsResponse` (saved in `<stateDir>/live/lessons-settings.json`) | `400 bad_request` |
+| `DELETE /api/lessons/context` | | `{deleted: true, packets}` (every stored context line is gone) | |
+
+- **A packet** is one line the wearer said: `said` (after the scrub: names, clients, products, projects, handles, addresses, links, id-like numbers and `coach/*.local.txt` terms become "a colleague", "a client", "the project", "the product"), `french` (the model's natural French, labelled `"Suggestion"`), 2 to 5 `vocab` pairs, one `structure` (`name`, `explain`), the `drill` to say out loud, and for a French line the `changes` (`from`, `to`, `why`). `sourceNote` says only the language, where for a French line (`FR_SETTING_WHERE`: in class, while volunteering, while practising at home, in a chat) and when ("Said in French in class on Tuesday evening"), never names or places.
+- **Checks in plain code** decide what becomes a packet: the French and the drill are French-dominant and of bounded length, the vocabulary appears in the French, the answer brings back no scrubbed term, private term, speaker name or new proper name, and it never quotes a context line. A failed draft is kept only as `{key, date, reason}`.
+- **Cards.** Each packet adds a French card (`id: "LESSON:<line key>"`, `lang: "fr"`, `resay` = the drill, habit `english` "English words in your French", must-say words from the vocabulary) to the deck. It is graded like every card, from Bee's wearer-tagged text. **Alexa (en-CA) is offered English cards only** (`cardFitsSurface` in `src/hub/core.ts`; `matchDueLine` skips French cards).
+- **The cap** (`COACH_LESSONS_PER_DAY`, default 12) counts the lines sent to the model per local day: the wearer's line plus its context lines.
+- **Conversation context** is off by default (`COACH_LESSON_CONTEXT=off`). When on, up to 2 lines other speakers said in the 30 s before the wearer's line are scrubbed, labelled only "Someone else", sent with the line, kept in `<stateDir>/lessons/context.json` (owner-only, no backup copy) for `contextDays` (`COACH_LESSON_CONTEXT_DAYS`, default 30; pruned on every build and on hub start), and shown in `packets[].context` (`{who, verb: "asked"|"said", text}`) only while the setting is on. Drills, grades, habit counts and live cues never read them. `DELETE /api/lessons/context` and `npm run lessons -- --forget-context` delete them all.
+- **Hide my numbers** (`GET /api/display`): `total`, `usedToday`, `perDay` and `storedContext` are `null`; the language stays.
+
+```text
+GET /api/lessons?date=2026-10-15        (demo, trimmed)
+{ "synthetic": true, "date": "2026-10-15", "today": "2026-10-20", "numbersHidden": false, "total": 5, "usedToday": 3, "perDay": 12, "context": "off",
+  "packets": [ { "key": "demo:lesson:5", "cardId": "LESSON:demo:lesson:5", "lang": "fr", "sourceNote": "Said in French in class on Thursday evening",
+    "said": "Hier je suis allé au magasin et j'ai acheté un nouvelle veste.", "french": "Hier, je suis allé au magasin et j'ai acheté une nouvelle veste.", "label": "Suggestion",
+    "vocab": [ { "fr": "le magasin", "en": "the store" } ], "structure": { "name": "Passé composé with être and avoir", "explain": "..." },
+    "drill": "Hier, je suis allé au magasin et j'ai acheté une nouvelle veste.",
+    "changes": [ { "from": "un nouvelle veste", "to": "une nouvelle veste", "why": "..." } ], "context": [] } ] }
 ```
 
 ### `POST /api/demo/live` (demo only)
@@ -1762,6 +1790,7 @@ Packet A keeps the `core.ts` helpers above and the `Setup` fields `stateDir` and
 | `wrist:probe` | `tsx scripts/wrist-probe.ts` (Watch alarm lead at 5, 10, 20 and 30 s) | A |
 | `demo:replay` | `tsx scripts/demo-replay.ts` (the whole story, no Bee, no AWS, with a hop timeline) | A |
 | `contract:fixtures` | `tsx scripts/contract-v2-examples.ts` | lead |
+| `lessons` | `tsx scripts/lessons.ts` (French lessons from your own lines: `--since`/`--until` local dates, `--dry-run`, `--limit N`, `--context`/`--no-context`, `--forget-context`, `--measure`) | French lessons |
 | `check` | `typecheck` + `test` + `contract:check` + `leak-check` | lead |
 
 ## The cross-surface check, v2 additions
@@ -1776,7 +1805,7 @@ After the v1 flows, `npm run contract:check` asserts:
   - Public `POST /alexa` and `GET /p/` pass.
   - Public `/mcp` needs the bearer token.
   - Public `/ws` needs `k`.
-  - Public `GET /api/stats`, `/api/transfer` and `/api/recaps` need `x-pair-token` (the mirror module checks it), and the token opens no other route.
+  - Public `GET /api/stats`, `/api/transfer`, `/api/recaps` and `/api/lessons` need `x-pair-token` (the mirror module checks it), and the token opens no other route.
 - **Static.** Traversal attempts (raw, encoded and double-encoded) never serve a file from outside the mount.
 - **Room topics.** `practice.meters` frames from a phone never appear on SSE or in `/api/events/recent`.
 - **Topics.** The topic table above matches `V2_TOPICS` and `ROOM_TOPICS`, and every v1 topic is in the v1 event table.

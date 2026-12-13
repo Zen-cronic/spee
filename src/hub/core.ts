@@ -21,6 +21,8 @@ import { asOfAt, fromSource, habitRates, nextSessionDeltas, parseSource, selectS
 import { failReason } from "./failReason.js";
 
 export type ProvisionalSource = "phone" | "alexa" | "mcp" | "typed";
+/** Alexa (en-CA) is offered English cards only; every other surface gets every card. */
+export const cardFitsSurface = (c: { lang: string }, by: string | undefined): boolean => by !== "alexa" || c.lang === "en";
 export type AttemptStatus = "pending_bee" | "polling" | "graded" | "unverified";
 
 export interface Attempt {
@@ -330,12 +332,15 @@ export class CoachHub extends EventEmitter {
     return summarize(this.practiceDeck(), this.today());
   }
 
-  nextCard(): HubCard | null {
-    return nextDue(this.practiceDeck(), this.today(), this.open?.cardId);
+  // `by`: the surface asking. Alexa speaks en-CA, so it is offered English cards only (French cards,
+  // the French lessons' among them, stay on the phone and the TV).
+  nextCard(by?: string): HubCard | null {
+    const d = this.practiceDeck();
+    return nextDue(by ? { cards: d.cards.filter((c) => cardFitsSurface(c, by)) } : d, this.today(), this.open?.cardId);
   }
 
   openCard(opts: { cardId?: string; by?: string } = {}): CardView | null {
-    const c = opts.cardId ? this.card(opts.cardId) : this.nextCard();
+    const c = opts.cardId ? this.card(opts.cardId) : this.nextCard(opts.by);
     if (!c) return null;
     this.open = { cardId: c.id, openedAt: this.clock(), by: opts.by ?? "http", seq: ++this.openings };
     this.passedClose = null;
@@ -515,7 +520,7 @@ export class CoachHub extends EventEmitter {
   // start_drill says "Say this", not an earlier attempt's verdict. card.open is sent again so the
   // screens show it under the session.
   startSession(opts: { by?: string; size?: number } = {}): { session: DrillSession; card: CardView | null } {
-    const adopt = !this.session && this.open && this.card(this.open.cardId) ? this.card(this.open.cardId)! : null;
+    const adopt = !this.session && this.open && this.card(this.open.cardId) && cardFitsSurface(this.card(this.open.cardId)!, opts.by) ? this.card(this.open.cardId)! : null;
     this.passedClose = null;
     if (this.session) this.endSession();
     const now = this.clock();

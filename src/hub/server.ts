@@ -39,6 +39,7 @@ import { existsSync } from "node:fs";
 import { DisplayBook } from "./display.js";
 import { frenchReport, FrenchSettingMarks, hideNumbers, isFrenchSetting, parseClassSlot } from "./frenchStats.js";
 import { loadPrereg } from "./stats.js";
+import { LessonsBook } from "../lessons/hub.js";
 
 export { CONTRACT_VERSION };
 export const DEFAULT_PORT = 8791; // Rack Board uses 8792, the bridge example 8800
@@ -142,6 +143,8 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   const classSlot = parseClassSlot(process.env.COACH_FR_CLASS);
   const frPreregPath = setup.demo ? null : "prereg/transfer-fr.json";
   const frPrereg = frPreregPath && existsSync(frPreregPath) ? loadPrereg(frPreregPath) : null;
+  // French lessons (src/lessons/hub.ts): packets from `npm run lessons`, served read-only; context pruned on start.
+  const lessons = new LessonsBook({ stateDir: setup.stateDir ?? null, demo: !!setup.demo, tz: hub.tz, clock: hub.clock, log });
   const publicBaseUrl = ((opts.publicBaseUrl === undefined ? process.env.PUBLIC_BASE_URL : opts.publicBaseUrl) ?? "").trim().replace(/\/+$/, "") || null;
   const extraLanHosts = opts.extraLanHosts ?? [];
   const trustLan = opts.trustLan ?? process.env.HUB_TRUST_LAN === "1";
@@ -427,6 +430,10 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       return res.end();
     }
     const route = `${method} ${path}`;
+    if (underPrefix(path, "/api/lessons")) {
+      const r = await lessons.route(method, path, url, () => body(req), { hideNumbers: display.settings.hideNumbers, dataLabel: hub.dataLabel });
+      if (r) return send(res, r.status, r.body);
+    }
     const attemptMatch = method === "GET" ? /^\/api\/attempts\/([\w-]+)$/.exec(path) : null;
     if (attemptMatch) {
       const v = hub.verdict(attemptMatch[1]!);
