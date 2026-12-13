@@ -7,6 +7,8 @@
 //   Mic check can Web Speech and getUserMedia run at once on this phone? (src/miccheck.ts)
 //   Progress  today's practice, this week, the before and after and the last recaps: the TV's own
 //             reads, with the pair token in a header (src/progressView.ts)
+//   Lessons   French lessons from what you said, one at a time, and the conversation context switch
+//             (src/lessonsView.ts)
 // Privacy: no localStorage or sessionStorage; the pair token stays in memory.
 import { BridgeClient, normalizeCode, type IntentMsg } from "vega-voice-bridge";
 import type { CardView, HubState, PracticeSummary } from "../../../src/hub/contract.js";
@@ -16,6 +18,7 @@ import { envReport, reportText, runPhase } from "./miccheck.js";
 import { ProsodyEngine, type MeterCore } from "./prosody.js";
 import { createFrench } from "./frenchView.js";
 import { createProgress } from "./progressView.js";
+import { createLessons } from "./lessonsView.js";
 import { dictation, listen, speechCtor, type Listener } from "./speech.js";
 import { captionOf, countWords, failLine, meterFrame, newTakeId, parseJoin, sessionOverLine, speechLang, takeSummary, wsProtocols, wsUrl, type MicPhase, type MicVerdict } from "./take.js";
 
@@ -44,9 +47,9 @@ function setConn(text: string, cls = "") {
   el.className = `pill ${cls}`;
 }
 
-type Mode = "drill" | "practice" | "progress" | "check";
+type Mode = "drill" | "practice" | "progress" | "lessons" | "check";
 function show(mode: Mode | "join") {
-  for (const id of ["join", "drill", "practice", "progress", "check"]) $(id).hidden = id !== mode;
+  for (const id of ["join", "drill", "practice", "progress", "lessons", "check"]) $(id).hidden = id !== mode;
   $("tabs").hidden = mode === "join";
   document.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => {
     b.classList.toggle("on", b.dataset.mode === mode);
@@ -57,6 +60,9 @@ function show(mode: Mode | "join") {
   else progress.hide();
   if (mode === "progress") french.open();
   else french.hide();
+  document.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (mode === "lessons") lessons.open();
+  else lessons.hide();
 }
 
 const progress = createProgress({
@@ -70,6 +76,7 @@ const progress = createProgress({
 });
 // Your French week, the section right after Progress (src/frenchView.ts)
 const french = createFrench({ after: $("progress"), token: () => join.k });
+const lessons = createLessons({ root: $("lessons"), token: () => join.k });
 
 // Drill
 
@@ -375,8 +382,7 @@ async function connect(code: string) {
   // The bridge client keeps retrying after a failed first connect, so a later `open` leaves the join view.
   let dropped = false;
   client.on("open", () => {
-    if (dropped) progress.onReconnect();
-    if (dropped) french.onReconnect();
+    if (dropped) (progress.onReconnect(), french.onReconnect(), lessons.onReconnect());
     dropped = false;
     room = client?.code ?? code;
     setConn(`Paired · ${room}`, "ok");
