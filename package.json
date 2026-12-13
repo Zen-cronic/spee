@@ -23,6 +23,7 @@
     "meetings:score": "tsx scripts/score-meetings.ts",
     "instrument:check": "tsx scripts/instrument-check.ts",
     "leak-check": "tsx scripts/leak-check.ts",
+    "connector:sync": "tsx src/sync/cli.ts",
     "hub": "tsx src/hub/server.ts",
     "contract:check": "tsx scripts/contract-check.ts",
     "demo:fixtures": "tsx scripts/build-demo-fixtures.ts",
