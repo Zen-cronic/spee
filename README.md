@@ -18,6 +18,27 @@ The explainer page, with a stand-up you can step through: https://spee.live
 - **Lets me practise with Alexa.** Alexa gives me one of my own fumbled lines to say again. The grade comes from what Bee heard, not from Alexa.
 - **Keeps score on Fire TV.** My week per habit, each drill as it moves from "You said it" to "Checked by Bee" to the result, and the before/after check.
 
+## See it
+
+The wrist photo is a real cue on my Watch. The TV, phone and simulator screens run on Spee's built-in demo data, which is made up.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/wrist-cue.webp" alt="An Apple Watch showing Spee's cue in Bee's words: 5 unsure words in 2 minutes, try saying it plainly."><br><b>The wrist cue.</b> After 5 unsure words in 2 minutes, Bee buzzes my Watch with Spee's nudge, in Bee's own words.</td>
+<td width="50%" valign="top"><img src="docs/images/fire-tv-live.webp" alt="The Fire TV Live tab: this conversation's pace and unsure words, and a wrist nudge with the time from my line to Bee to the wrist alarm."><br><b>Fire TV, live.</b> My pace and unsure words in this conversation, and how long the nudge took to reach my wrist.</td>
+</tr>
+<tr>
+<td colspan="2" valign="top"><img src="docs/images/fire-tv-recap.webp" alt="A Fire TV recap: unsure words ran high against my usual, each habit against my usual, and one of my lines said plainly."><br><b>Fire TV recap.</b> After a conversation: what ran above my usual, and one of my own lines said plainly.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/alexa-simulator-drill.webp" alt="A drill in the Alexa simulator: quiz me, the line said back, then how did I do, answered with Passed."><br><b>A drill with Alexa.</b> Alexa gives me a line, I say it, and Bee's check decides the pass. Shown in the browser simulator.</td>
+<td width="50%" valign="top"><img src="docs/images/phone-practice.webp" alt="The phone page: a practice line, a microphone button, and Bee's verdict, Not yet."><br><b>The phone page.</b> I say or type the practice line. Bee gives the verdict, not the phone.</td>
+</tr>
+<tr>
+<td colspan="2" valign="top"><img src="docs/images/spee-live.webp" alt="The spee.live explainer page: Bee listens. Spee tells me what to change. I do the talking."><br><b>spee.live.</b> The explainer page, with a stand-up you can step through.</td>
+</tr>
+</table>
+
 ## What makes it different
 
 Spee is with me through the workday, not in a lesson: while Bee records, it hears my real meetings, work talk and casual chats, and with live coaching on it can nudge my wrist mid-conversation. My practice plan comes from my own data: the drills are lines I actually said, they come back on a spaced schedule (sooner when I fumble one or the habit shows up again), and every rate is checked against my own usual for that setting. Spee only coaches me: it keeps a line's text only when Bee tags it as mine, and other voices, and lines Bee doesn't tag, are only word counts; on 2026-10-16, Bee's live tag named me on 8 of 9 lines (FL-8 in `FRICTION_LOG.md`). The wrist cue isn't on a timer: it comes when I hit a streak against my own usual, at least twice my usual rate and never fewer than 3 unsure words or 4 "like"s inside 2 minutes. That streak gets one cue, then at least 3 minutes before any other nudge and 10 before the same one again.
@@ -41,6 +62,32 @@ The numbers match the steps below. Everything in the hub's card stays on my Mac,
 6. **An Agent Skill.** `skills/speaking-coach/SKILL.md` lets an agent warm me up before a meeting and send one if-then cue to my wrist 8 to 12 minutes before it, through the same capped queue.
 
 The full architecture, the hub's API and the privacy design are in [`docs/how-it-works.md`](docs/how-it-works.md).
+
+## Tech used
+
+| Part | Technology | What it does in Spee | Where |
+|---|---|---|---|
+| Wearable and capture | Bee on Apple Watch | Hears my conversations and tags which lines are mine. A Bee to-do with an alarm is the wrist cue. | `src/hub/bee.ts`, `src/hub/live/wrist.ts` |
+| | Bee CLI | `bee stream` sends the hub each line as Bee transcribes it. Other `bee` commands fetch finished conversations. | `src/hub/bee.ts`, `src/bee/` |
+| Hub | Node.js and TypeScript | The hub: one process on one port that serves every screen and holds all state. | `src/hub/server.ts` |
+| | tsx | Runs the hub and the scripts straight from TypeScript. | `package.json` |
+| | zod | Checks Bee's JSON and the model's answers against a schema before Spee uses them. | `src/bee/schemas.ts`, `src/real/analyze.ts` |
+| | ws | Guards the bridge's WebSocket connections: a size cap and a check on every message. | `src/hub/bridgeGuard.ts` |
+| | `vega-voice-bridge` | My pairing and relay library. It links the Fire TV and the phone to the hub with a room code. | `vendor/vega-voice-bridge-0.4.2.tgz` |
+| | Vitest | The tests, including the check that the docs match `FACTS.md`. | `test/claims.test.ts` |
+| AI models | Amazon Bedrock (Converse API, AWS SDK for JavaScript) | Calls a model with a fixed answer format, a fallback list and a local cache, so reruns are free. | `src/llm/bedrock.ts` |
+| | Claude Haiku 4.5 on Bedrock | Drafts practice lines for vague answers. If I turn it on, it also rewords a recap, and code fills in every number. | `src/hub/live/recapPrompt.ts`, `src/real/analyze.ts` |
+| | Claude Sonnet 4.5 and gpt-oss-120b on Bedrock | Fallbacks when the first model isn't available. | `src/llm/bedrock.ts` |
+| Voice and screens | Alexa Skills Kit (custom skill) | Drills by voice: "quiz me", then "how did I do?". The hub answers the skill directly. | `src/alexa/` |
+| | Alexa Presentation Language (APL) | Shows a Spee screen on Fire TV or Echo Show during each drill turn. | `alexa/apl/speaking-mirror.json`, `src/alexa/apl.ts` |
+| | ASK CLI | Creates and updates the development skills. | `scripts/alexa-deploy.ts` |
+| | Vega OS and React Native for Vega | The Fire TV app. | `tv/vega/` |
+| | React, React Native for Web and Vite | The same TV views in a browser, and the builds of the phone page and the Alexa simulator. | `tv/web/`, `web/` |
+| | Web Audio and Web Speech APIs | On the phone: pace, volume and pitch from the microphone, and a spoken drill line as a preview. | `web/phone/src/audio.ts`, `web/phone/src/speech.ts` |
+| | Model Context Protocol (TypeScript SDK) | Offers the drill and stats tools to any assistant. The Alexa simulator is a browser client for it. | `src/mcp/`, `web/sim/` |
+| | Agent Skills | Lets an agent warm me up before a meeting and send one cue to my wrist. | `skills/speaking-coach/SKILL.md` |
+| Hosting | ngrok (optional) | An https tunnel to the hub, for the Alexa skill and the phone's microphone. | `docs/alexa.md` |
+| | Amazon S3, CloudFront and Certificate Manager, set up with the AWS CDK | Host spee.live, the explainer page. | A separate repository |
 
 ## Is it working? The before/after check
 
