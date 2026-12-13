@@ -382,7 +382,8 @@ These write to your Bee account: **one goal fact** and **one or two to-dos** (cu
 
 - **Live mode is not persisted:** a hub restart turns it off.
 - **Ingest waits for Bee.** A conversation counts only once Bee marks it `COMPLETED`. That is Bee's own processing, from a few minutes to about an hour after the recording stops. The hub then takes it within a minute of the stream event, or by the next 10-min poll.
-- **Ingested data is not retracted.** A conversation you delete in the Bee app after it was ingested stays in `real/live/sessions.json`, and in the stats, until you remove it from that file.
+- **No change feed yet.** Finished conversations come from the stream's `update-conversation` events, with a list poll every 10 min as the fallback (`bee conversations list`, the last 24 h). The hub does not read Bee's change feed (`bee changed --cursor`) yet.
+- **Ingested data is not retracted.** A conversation you delete in the Bee app after it was ingested stays in `real/live/sessions.json`, and in the stats, until you remove it from that file. A `delete-conversation` event only marks a fetch that is still pending (`src/hub/ingest.ts`), and nothing removes a stored session. On 2026-10-22, Bee's change feed did not report deletions either (FL-33 in `FRICTION_LOG.md`).
 - **Delete races.** A `delete-conversation` that arrives after an idle-ended recap retracts the recap from storage, but `recap.ready` was already published (there is no retraction event).
 - **Talk share.** Other speakers are only those lines Bee did not tag as the wearer, so a missed wearer tag counts toward the others.
 - **Recap moments** exist only for hedges and "like" (vague answers and restarts have no mechanical rephrase).

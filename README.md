@@ -66,6 +66,9 @@ It is a two-tier pilot, not proof of cause: two practised habits against one con
 - **Alexa+ add-ons are partner-gated**, so the Alexa side is a classic custom skill (tested in the Alexa iPhone app) plus the MCP server.
 - **Bee stores no audio**, so tone and pitch exist only in phone practice. Bee-based coaching works from words and timing.
 - **Wearable feedback on unwanted words is not new.** A 2025 study (WSCoach, arXiv 2507.04238) found that near-real-time feedback and after-the-fact review both reduced unwanted words. What Spee adds: Bee as the grader, drills from my own lines, and a pre-registered check against a habit I don't practise.
+- **A recap keeps the usual it was first compared with.** If I change a conversation's setting afterwards, say from a meeting to a casual chat, the recap still compares with my usual for meetings, and says so ("from meetings"). The setting chip and the stats follow my correction.
+- **Spee doesn't use Bee's change feed yet.** The hub takes a finished conversation from Bee's live stream, with a list poll every 10 minutes as the fallback, instead of reading Bee's change feed (`bee changed --cursor`).
+- **A conversation I delete in the Bee app stays in my stats** once Spee has taken it in, until I remove it from `real/live/sessions.json` by hand. Bee's change feed did not report deletions when I checked on 2026-10-22 (FL-33 in `FRICTION_LOG.md`).
 - **Demo mode replays Bee.** `npm run demo` runs on synthetic data, and every screen says SYNTHETIC DEMO DATA.
 - **Every number here is in `FACTS.md`.** `test/claims.test.ts` fails the test run when a doc drifts from it or from the code.
 
@@ -103,7 +106,7 @@ I want Spee to become a professional communication coach that lives on your wris
 - **Coach structure, not only words:** getting to the point first, and shorter monologues.
 - **Less setup:** today the hub runs on my laptop next to Bee. A coach on the wrist shouldn't need one.
 - **A stronger check:** a third pre-registered habit, started at a different time, so the before/after check meets the full design.
-- **More of Bee:** Bee's daily summaries as recap context, and Bee's change feed instead of polling.
+- **More of Bee:** Bee's daily summaries as recap context, Bee's change feed instead of polling, and dropping a conversation from my stats when I delete it in Bee.
 - **Real users:** people who, like me, speak English at work as a second language, and the programs that already teach them.
 
 ## License
