@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, chmodSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
-import type { SyncPayload, SyncResult } from "../../connector/src/shared/types.js";
+import type { AlexaAttempt, AttemptResult, SyncPayload, SyncResult } from "../../connector/src/shared/types.js";
 
 export const HUB_CLIENT_ID = "spee-hub";
 
@@ -139,4 +139,7 @@ export class Connector {
   push = (p: SyncPayload) => this.req("PUT", "/sync/v1", p) as Promise<SyncResult & Record<string, unknown>>;
   status = () => this.req("GET", "/sync/v1");
   deleteAll = (account: boolean) => this.req("DELETE", `/sync/v1${account ? "?account=true" : ""}`);
+  // Drill lines said to the hosted Alexa skill, waiting for Bee's grade; and Bee's grades for them.
+  pullAttempts = async () => ((await this.req("GET", "/sync/v1/attempts")) as { attempts: AlexaAttempt[] }).attempts;
+  postResults = (results: AttemptResult[]) => this.req("POST", "/sync/v1/attempts/results", { results }) as Promise<{ saved: number; unknown: number }>;
 }

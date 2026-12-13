@@ -162,6 +162,8 @@ export function toPacket(raw: any, contextOn: boolean): LessonPacket | null {
     vocabulary: (Array.isArray(p.vocabulary) ? p.vocabulary : []).slice(0, 12).map((v: any) => ({ fr: cut(v.fr, LIMITS.shortText), en: cut(v.en, LIMITS.shortText) })),
     ...(p.structure ? { structure: cut(p.structure) } : {}),
     drill: cut(p.drill ?? p.french),
+    // the hub's drill card for this lesson, so a drill said to Alexa can be graded by Bee later
+    ...(typeof p.cardId === "string" && p.cardId ? { cardId: cut(p.cardId, 80).replace(/[^A-Za-z0-9_.:#-]/g, "_") } : {}),
     ...(isDate(p.due) ? { due: p.due } : {}),
     suggestion: p.suggestion !== false,
     ...(context?.length ? { context } : {}),

@@ -204,11 +204,13 @@ for (const [m, w] of [
 ] as const)
   for (const [g, occ] of [...m]) if (explained(occ, w.get(g))) (m.delete(g), shared++);
 const earliest = (o: Occ) => Math.min(...o.values());
-// The product's own command phrases (the committed Alexa interaction model's sample utterances, slots
-// removed): people are expected to say "how did I do" to the coach, so hearing one in a recording
-// is not someone's private words. Only exact commands (or shingles inside one) are set aside.
+// The product's own command phrases (the committed Alexa interaction models' sample utterances, slots
+// removed: the hub's skill and the connector's hosted skill): people are expected to say "how did I
+// do" to the coach, so hearing one in a recording is not someone's private words. Only exact commands
+// (or shingles inside one) are set aside.
 const commands = new Set<string>();
-for (const f of ["alexa/skill-package/interactionModels/custom/en-US.json", "alexa/skill-package/interactionModels/custom/en-CA.json"]) {
+const MODELS = ["alexa/skill-package", "connector/alexa/skill-package"].flatMap((d) => [`${d}/interactionModels/custom/en-US.json`, `${d}/interactionModels/custom/en-CA.json`]);
+for (const f of MODELS) {
   if (!existsSync(f)) continue;
   const lm = (JSON.parse(readFileSync(f, "utf8")) as { interactionModel?: { languageModel?: { intents?: { samples?: string[] }[] } } }).interactionModel?.languageModel;
   for (const i of lm?.intents ?? []) for (const s of i.samples ?? []) {

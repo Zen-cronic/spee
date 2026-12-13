@@ -150,7 +150,9 @@ export interface Attempt {
   counted: boolean;
   createdAt: number;
   settledAt: number | null;
-  provisional: { source: ProvisionalSource; text: string; speechEndAt: number; grade: GradeResult } | null;
+  // late/ref (additive): said away from the hub (an Alexa drill while the Mac was off) and checked by
+  // one Bee poll later; ref is the Spee connector's id for it, so a repeat submit returns the same attempt.
+  provisional: { source: ProvisionalSource; text: string; speechEndAt: number; grade: GradeResult; late?: boolean; ref?: string } | null;
   // spokenFromMs/spokenToMs/conversationId (additive): when Bee's lines were spoken and in which Bee
   // conversation, so the stats can leave the drill lines out of the final transcript too.
   bee: { text: string; gradedText?: string; extraText?: string; utteranceIds: number[]; speakerScore: number | null; via: "stream" | "poll"; latencyMs: number | null; coverage: number | null; replay: boolean; spokenFromMs?: number; spokenToMs?: number; conversationId?: string | null } | null;

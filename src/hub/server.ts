@@ -472,7 +472,11 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
           if (!(String(b.beeScenario) in DEMO_SCENARIOS)) return fail(res, 400, "bad_request", `beeScenario must be one of ${Object.keys(DEMO_SCENARIOS).join(", ")}`);
           setup.demo.forceNext = b.beeScenario as DemoScenario;
         }
-        const r = hub.submit({ text: b.text, source, cardId: typeof b.cardId === "string" ? b.cardId : undefined, speechEndAt: typeof b.speechEndAt === "number" ? b.speechEndAt : undefined });
+        // late: said earlier away from the hub (the Spee connector's Alexa drill); needs cardId and speechEndAt.
+        const late = b.late === true;
+        if (late && (typeof b.cardId !== "string" || typeof b.speechEndAt !== "number" || b.speechEndAt > Date.now() + 60_000)) return fail(res, 400, "bad_request", "a late attempt needs cardId and a past speechEndAt");
+        const ref = late && typeof b.ref === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(b.ref) ? b.ref : undefined;
+        const r = hub.submit({ text: b.text, source, cardId: typeof b.cardId === "string" ? b.cardId : undefined, speechEndAt: typeof b.speechEndAt === "number" ? b.speechEndAt : undefined, late, ref });
         if (setup.demo && "error" in r) setup.demo.forceNext = null;
         if ("error" in r) return fail(res, r.error === "unknown_card" ? 404 : 409, r.error, r.error === "no_open_card" ? "open a card first (POST /api/card/open or /api/session/start)" : "unknown cardId");
         return send(res, 202, { attempt: r, narration: hub.sessionState().narration, verdictUrl: `/api/attempts/${r.id}`, retryAfterMs: hub.retryAfterMs(r) });

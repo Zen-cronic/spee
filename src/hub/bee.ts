@@ -222,6 +222,12 @@ export interface PendingAttempt {
   createdAt: number;
   pollsDone: number;
   polling: boolean;
+  // A late attempt was said earlier, away from the hub (an Alexa drill while the Mac was off): no
+  // card was open and the live stream is long gone, so it skips the timers and the opened-card
+  // filter, and is checked with one poll of the Bee conversations around speechEndMs.
+  late?: boolean;
+  lang?: Lang;
+  resay?: string;
 }
 
 export interface Verification {
@@ -582,6 +588,10 @@ export class BeeVerifier {
     const now = this.opts.clock();
     this.purge();
     for (const a of [...this.pending.values()]) {
+      if (a.late) {
+        await this.tickLate(a);
+        continue;
+      }
       const since = now - a.speechEndMs;
       if (since >= this.t.giveUpAfterMs && !a.polling) {
         this.pending.delete(a.attemptId);
@@ -610,14 +620,48 @@ export class BeeVerifier {
     }
   }
 
+  // One poll (a second only if the first failed to reach Bee), then a verdict either way.
+  private async tickLate(a: PendingAttempt) {
+    if (a.polling) return;
+    const unverified = (reason: string) => {
+      this.pending.delete(a.attemptId);
+      this.counters.unverified++;
+      this.opts.onVerification({ attemptId: a.attemptId, cardId: a.cardId, status: "unverified", via: null, speakerScore: null, beeUtteranceIds: [], beeText: null, coverage: null, latencyMs: null, reason });
+    };
+    if (!this.opts.poll) return unverified("Bee polling is off on this hub, so a line said away from it can't be checked");
+    a.polling = true;
+    a.pollsDone++;
+    this.counters.polls++;
+    let found: { group: Utt[]; sim: number } | null = null;
+    let failed = false;
+    try {
+      found = await this.pollFor(a);
+    } catch {
+      failed = true;
+    } finally {
+      a.polling = false;
+    }
+    if (!this.pending.has(a.attemptId)) return;
+    if (found) return this.finish(a, found.group, "poll", found.sim, found.group.map((g) => g.score));
+    if (failed && a.pollsDone < 2) return; // retried on the next tick
+    unverified(failed ? "the Bee CLI could not be reached to check the line" : "Bee had no line of yours matching it in the conversations around that time");
+  }
+
   private async pollFor(a: PendingAttempt): Promise<{ group: Utt[]; sim: number } | null> {
+    // A late attempt: let the poll find the conversations around the time (an empty list).
+    if (a.late) return this.matchPolled(a, await this.opts.poll!({ conversationIds: [], fromMs: a.speechStartMs - this.t.slackMs, toMs: a.speechEndMs + this.t.slackMs }));
     const ids = [...new Set([...this.utts.values()].filter((u) => this.overlaps(u, a) && u.uuid).map((u) => this.convIds.get(u.uuid!)?.id).filter((x): x is number => x != null))];
     // No line of ours in the window: the most recently seen conversations only, not every one ever.
     if (!ids.length) ids.push(...[...this.convIds.values()].slice(-POLL_MAX_CONVERSATIONS).map((c) => c.id));
     const lines = await this.opts.poll!({ conversationIds: ids, fromMs: a.speechStartMs - this.t.slackMs, toMs: a.speechEndMs + this.t.slackMs });
+    return this.matchPolled(a, lines);
+  }
+
+  private matchPolled(a: PendingAttempt, lines: PolledUtterance[]): { group: Utt[]; sim: number } | null {
     if (!this.pending.has(a.attemptId)) return null;
-    const card = this.cardOf(a.cardId);
-    const lang = card?.lang ?? "en";
+    const card = a.late ? undefined : this.cardOf(a.cardId);
+    const lang = card?.lang ?? a.lang ?? "en";
+    const resay = card?.resay ?? a.resay;
     const opened = card?.openedAt ?? -Infinity;
     const win = lines.filter((l) => this.overlaps(l, a) && !this.consumedIds.has(l.id) && l.startMs >= opened - this.t.slackMs).sort((x, y) => x.startMs - y.startMs);
     let best: { g: PolledUtterance[]; sim: number; score: number } | null = null;
@@ -625,7 +669,7 @@ export class BeeVerifier {
       if (!g.length) continue;
       const text = g.map((x) => x.text).join(" ");
       const sim = align(normTokens(a.text, lang), normTokens(text, lang)).score; // coverage of the preview's words
-      const tm = card ? align(normTokens(card.resay, lang), normTokens(text, lang)).score : 0;
+      const tm = resay ? align(normTokens(resay, lang), normTokens(text, lang)).score : 0;
       const score = Math.max(sim / VERIFY_SIMILARITY, tm / TARGET_MATCH);
       if (score >= 1 && (!best || score > best.score)) best = { g, sim, score };
     }

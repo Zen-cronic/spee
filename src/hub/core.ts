@@ -31,7 +31,8 @@ export interface Attempt {
   counted: boolean; // true only once Bee's text was graded
   createdAt: number;
   settledAt: number | null;
-  provisional: { source: ProvisionalSource; text: string; speechEndAt: number; grade: GradeResult } | null;
+  // late/ref: said away from the hub (an Alexa drill while the Mac was off), and the connector's id for it.
+  provisional: { source: ProvisionalSource; text: string; speechEndAt: number; grade: GradeResult; late?: boolean; ref?: string } | null;
   // spokenFromMs/spokenToMs/conversationId: when Bee's lines were spoken and in which conversation
   // (absent on attempts stored before they were recorded).
   bee: { text: string; gradedText?: string; extraText?: string; utteranceIds: number[]; speakerScore: number | null; via: "stream" | "poll"; latencyMs: number | null; coverage: number | null; replay: boolean; spokenFromMs?: number; spokenToMs?: number; conversationId?: string | null } | null;
@@ -354,12 +355,20 @@ export class CoachHub extends EventEmitter {
 
   // A provisional attempt (phone mic, Alexa, typed): graded for instant feedback, then held
   // until Bee confirms it.
-  submit(opts: { text: string; source: ProvisionalSource; cardId?: string; speechEndAt?: number; durationMs?: number }): Attempt | { error: string } {
+  // late: the line was said earlier, away from the hub (an Alexa drill while the Mac was off). It
+  // opens no card and joins no session; Bee checks it with one poll around speechEndAt. ref makes
+  // it idempotent: the same ref returns the attempt already made for it.
+  submit(opts: { text: string; source: ProvisionalSource; cardId?: string; speechEndAt?: number; durationMs?: number; late?: boolean; ref?: string }): Attempt | { error: string } {
     const cardId = opts.cardId ?? this.open?.cardId;
     if (!cardId) return { error: "no_open_card" };
     const c = this.card(cardId);
     if (!c) return { error: "unknown_card" };
-    if (this.open?.cardId !== cardId) this.openCard({ cardId, by: opts.source });
+    const late = !!opts.late && opts.speechEndAt != null;
+    if (late && opts.ref) {
+      const seen = this.attempts.find((x) => x.provisional?.ref === opts.ref);
+      if (seen) return seen;
+    }
+    if (!late && this.open?.cardId !== cardId) this.openCard({ cardId, by: opts.source });
     const now = this.clock();
     const end = opts.speechEndAt ?? now;
     const words = opts.text.split(/\s+/).filter(Boolean).length;
@@ -367,28 +376,28 @@ export class CoachHub extends EventEmitter {
     const a: Attempt = {
       id: newId("att", now),
       cardId,
-      sessionId: this.session?.id ?? null,
+      sessionId: late ? null : (this.session?.id ?? null),
       status: "pending_bee",
       counted: false,
       createdAt: now,
       settledAt: null,
-      provisional: { source: opts.source, text: opts.text, speechEndAt: end, grade: this.gradeFor(c, opts.text) },
+      provisional: { source: opts.source, text: opts.text, speechEndAt: end, grade: this.gradeFor(c, opts.text), ...(late ? { late: true, ...(opts.ref ? { ref: opts.ref } : {}) } : {}) },
       bee: null,
       final: null,
       agreement: null,
-      reason: "listening via Bee: waiting for the wearer-tagged line (typically 5-15 s)",
+      reason: late ? "said away from the hub: checking the Bee conversation from that time" : "listening via Bee: waiting for the wearer-tagged line (typically 5-15 s)",
       box: null,
-      openingSeq: this.open?.seq,
+      openingSeq: late ? undefined : this.open?.seq,
     };
     this.attempts.push(a);
     this.dataVersion++;
-    if (this.session) this.session.attemptIds.push(a.id);
+    if (this.session && !late) this.session.attemptIds.push(a.id);
     this.touch();
     this.persistAttempts();
     // Published before Bee is asked: expect() can match a buffered line and grade at once, and the
     // screens must see provisional before verified and graded.
     this.publish("attempt.provisional", { attempt: a, card: this.view(c) });
-    this.verifier.expect({ attemptId: a.id, cardId, text: opts.text, speechStartMs: end - dur, speechEndMs: end });
+    this.verifier.expect({ attemptId: a.id, cardId, text: opts.text, speechStartMs: end - dur, speechEndMs: end, ...(late ? { late: true, lang: c.lang, resay: c.resay } : {}) });
     return a;
   }
 

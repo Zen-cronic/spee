@@ -4,6 +4,7 @@
 //   npm run connector:sync -- --login <connector URL>   sign in once in the browser (saves a refresh token)
 //   npm run connector:sync                              one sync now from the hub on 127.0.0.1:8791
 //   npm run connector:sync -- --watch [minutes]         sync whenever the data changes (checks every 15 min)
+//   npm run connector:sync -- --no-alexa-grading        skip grading the drill lines said to the hosted Alexa skill
 //   npm run connector:sync -- --dry-run                 print what would be sent (counts only; add --show for the JSON)
 //   npm run connector:sync -- --status                  what the connector holds for you
 //   npm run connector:sync -- --delete-my-data          delete everything the connector holds for you
@@ -15,10 +16,13 @@
 // What is sent: rates, before/after checks, recaps, drills and lesson packets the hub already shows
 // you. Never a raw transcript, and never other people's lines unless the hub's "conversation
 // context" setting is on (then at most 4 scrubbed lines per packet, deleted after the setting's days).
+// Each sync also hands the drill lines said to the hosted Alexa skill to the hub, which grades them
+// from Bee's transcript, and sends back only the verdict (src/sync/attempts.ts).
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { HubClient } from "../mcp/hubClient.js";
+import { reconcileAttempts } from "./attempts.js";
 import { Connector, forget, login, normalizeUrl, save } from "./client.js";
 import { collect, summarize } from "./collect.js";
 
@@ -86,9 +90,15 @@ async function main() {
     log(`synced (${summarize(payload)}); dropped context lines: ${r.droppedContextLines}`);
     return hash;
   };
+  const grade = async () => {
+    if (has("--dry-run") || has("--no-alexa-grading")) return;
+    const g = await reconcileAttempts(conn, hub);
+    if (g.pulled) log(`Alexa drill lines: ${g.graded} graded by Bee (${g.counts.passed} passed, ${g.counts.notYet} not yet, ${g.counts.notChecked} not checked)${g.waiting ? `, ${g.waiting} still with Bee` : ""}`);
+  };
 
   if (!has("--watch")) {
     await once(null);
+    await grade();
     return;
   }
   const minutes = Math.max(1, Number(val("--watch") ?? 15));
@@ -99,6 +109,11 @@ async function main() {
       last = await once(last);
     } catch (e) {
       log(`sync failed: ${(e as Error).message}`);
+    }
+    try {
+      await grade();
+    } catch (e) {
+      log(`grading Alexa drill lines failed: ${(e as Error).message}`);
     }
     await new Promise((r) => setTimeout(r, minutes * 60_000));
   }
