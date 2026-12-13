@@ -169,11 +169,11 @@ describe("gate: the hub server", () => {
     expect(lan.welcome.joinUrl).toMatch(new RegExp(`/p/${lan.welcome.code}#k=${PAIR}$`));
     expect((await raw(s.port, "/api/health")).status).toBe(200); // the server survives refused upgrades
   });
-  it("the phone's Progress reads: public GET /api/stats, /api/transfer, /api/recaps only with the pair token in x-pair-token", async () => {
-    expect(PAIRED_READS).toEqual(["/api/stats", "/api/transfer", "/api/recaps"]);
+  it("the phone's Progress reads: public GET /api/stats, /api/transfer, /api/recaps, /api/french, /api/display only with the pair token in x-pair-token", async () => {
+    expect(PAIRED_READS).toEqual(["/api/stats", "/api/transfer", "/api/recaps", "/api/french", "/api/display"]);
     expect(PUBLIC_ROUTES.some((r) => r.includes(PAIR_HEADER))).toBe(true);
     const paired = pairHeaders(PAIR);
-    for (const [p, q] of [["/api/stats", "?range=week"], ["/api/transfer", ""], ["/api/recaps", "?limit=3"]] as const) {
+    for (const [p, q] of [["/api/stats", "?range=week"], ["/api/transfer", ""], ["/api/recaps", "?limit=3"], ["/api/french", ""], ["/api/display", ""]] as const) {
       for (const pub of [{ ...NGROK, host: PUBLIC }, { ...NGROK, host: `127.0.0.1:${s.port}` }, { host: PUBLIC }]) {
         const none = await raw(s.port, p + q, { headers: pub });
         expect(none.status, `${p} without the token`).toBe(403);
@@ -189,7 +189,7 @@ describe("gate: the hub server", () => {
       }
     }
     // the token opens nothing else: other reads, the recap by id, SSE, health, the TV and every write
-    for (const [method, p] of [["GET", "/api/live"], ["GET", "/api/recaps/rcp_demo_0001"], ["GET", "/api/settings"], ["GET", "/api/instrument"], ["GET", "/api/events"], ["GET", "/api/events/recent"], ["GET", "/api/health"], ["GET", "/api/state"], ["GET", "/api/attempts"], ["GET", "/tv/"], ["HEAD", "/api/stats"], ["POST", "/api/stats"], ["POST", "/api/attempt"], ["POST", "/api/session/start"], ["POST", "/api/sessions/demo-bee-1017/setting"], ["POST", "/api/live/mode"]] as const) {
+    for (const [method, p] of [["GET", "/api/live"], ["GET", "/api/recaps/rcp_demo_0001"], ["GET", "/api/settings"], ["GET", "/api/instrument"], ["GET", "/api/events"], ["GET", "/api/events/recent"], ["GET", "/api/health"], ["GET", "/api/state"], ["GET", "/api/attempts"], ["GET", "/tv/"], ["HEAD", "/api/stats"], ["POST", "/api/stats"], ["POST", "/api/attempt"], ["POST", "/api/session/start"], ["POST", "/api/sessions/demo-bee-1017/setting"], ["POST", "/api/live/mode"], ["POST", "/api/display"], ["POST", "/api/french/setting"]] as const) {
       const r = await raw(s.port, p, { method, headers: { ...NGROK, host: PUBLIC, ...paired, "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined });
       expect(r.status, `${method} ${p}`).toBe(403);
     }

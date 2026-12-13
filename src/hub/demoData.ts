@@ -269,3 +269,144 @@ export const DEMO_SCENARIOS: Record<DemoScenario, string> = {
   "other-speaker": "Bee tags the line as someone else: unverified",
 };
 export const DEMO_DEFAULT_CYCLE: DemoScenario[] = ["verified", "bee-hears-filler", "verified", "asr-slip"];
+
+// SYNTHETIC French demo data, for the French tab (GET /api/french in demo mode). Every sentence is
+// invented: the same fictional wearer talking about an ordinary week in French class and in casual
+// chats with friends. None of it is anyone's real speech. Kept in its own fixture
+// (fixtures/demo/french-sessions.json) so no English demo number moves: the English stats never
+// see these sessions.
+//
+// Story: five class evenings (Tuesday and Thursday, 18:00) over the three weeks before this one
+// set the usual in French class, with two casual Saturday chats. This week's class (Thursday Oct 15)
+// has fewer French fillers than the usual, about the same unsure words and starting over, and more
+// English words; a Saturday chat adds a little. Demo "now" is Tuesday Oct 20, before that evening's
+// class, so this week runs Oct 14 to Oct 20.
+const CLASS_FR = [
+  "Je travaille dans un bureau près de la gare depuis deux ans.",
+  "Le matin je prends le métro et j'arrive vers neuf heures.",
+  "Cette semaine j'ai fini un rapport pour mon équipe.",
+  "Ma collègue Huguette m'aide quand je ne trouve pas un mot.",
+  "À midi on mange souvent une soupe au petit marché du coin.",
+  "Samedi je suis allée au cinéma avec deux amies du cours.",
+  "Le film était long mais la fin était très belle.",
+  "Après le film nous avons pris un verre sur une terrasse.",
+  "Je cherche des chaussures pour marcher au bureau en hiver.",
+  "Les soldes commencent vendredi au centre commercial.",
+  "Hier soir j'ai préparé des pâtes avec des légumes du marché.",
+  "Le mardi et le jeudi je viens au cours de français après le travail.",
+  "Mon objectif est de parler sans chercher mes mots.",
+  "Au bureau je parle anglais presque toute la journée.",
+  "Je lis un roman policier en français le soir avant de dormir.",
+  "Le roman est facile au début mais plus difficile à la fin.",
+  "Dimanche il a plu alors je suis restée chez moi.",
+  "J'ai rangé mon appartement et j'ai écouté de la musique.",
+  "Mon ami Lionel organise une soirée jeux chez lui la semaine prochaine.",
+  "Je vais apporter un gâteau au chocolat et des fruits.",
+  "Le magasin près de chez moi ferme à vingt heures.",
+  "J'ai acheté un manteau chaud parce que le froid arrive.",
+  "Il coûtait moins cher que l'année dernière.",
+  "Au travail nous préparons une présentation pour des clients.",
+  "Je dois expliquer les chiffres du mois en dix minutes.",
+  "Je pratique ma présentation devant le miroir le soir.",
+  "Vendredi soir on va danser dans un petit bar du quartier.",
+  "Je préfère les endroits calmes où on peut discuter.",
+  "La bibliothèque du quartier prête aussi des films.",
+  "J'y vais chaque samedi pour emprunter deux ou trois livres.",
+  "Je voudrais visiter la vieille ville au printemps.",
+  "Mes amies veulent faire du vélo le long du canal.",
+  "Ce matin le métro était plein et j'étais en retard.",
+  "Mon chef a dit que ce n'était pas grave.",
+  "Je commande souvent un café au lait et un croissant.",
+  "Le serveur du café me parle en français maintenant.",
+  "Je comprends mieux les gens quand ils parlent vite.",
+  "Pour la prochaine fois je dois écrire un petit texte.",
+  "Je vais raconter ma sortie au musée avec Huguette.",
+  "Nous avons vu une exposition de photos de la ville.",
+  "Ensuite nous avons marché jusqu'au parc pour prendre l'air.",
+  "Je me sens plus à l'aise quand je parle avec le groupe.",
+];
+const CASUAL_FR = [
+  "On se retrouve devant la boulangerie à deux heures.",
+  "Tu veux un thé ou un chocolat chaud ?",
+  "J'ai trouvé une table près de la fenêtre.",
+  "Le gâteau aux pommes est très bon ici.",
+  "Tu as vu le nouveau magasin de vélos ?",
+  "Demain matin je vais au marché pour acheter des fleurs.",
+  "Il fait froid mais le soleil est agréable.",
+  "On pourrait marcher au bord de l'eau après le café.",
+  "Ma voisine m'a prêté un livre de recettes.",
+  "Ce soir je regarde un match de hockey avec des amis.",
+  "La serveuse est gentille et elle parle lentement.",
+  "On se voit jeudi après le cours ?",
+  "Je dois rentrer avant six heures pour faire les courses.",
+  "Le pain de cette boulangerie est encore chaud.",
+];
+
+// French habit marks, as the French rules count them (src/hub/frenchHabits.ts). Bee writes a French
+// "euh" as "um", so some fillers are written that way, as in real transcripts.
+type FrMark = "euh" | "um" | "ducoup" | "enfait" | "ben" | "voila" | "jepense" | "jecrois" | "peutetre" | "jesaispas" | "restart" | "actually" | "anyway" | "basically";
+const FR_PREFIX: Partial<Record<FrMark, string>> = { euh: "Euh,", um: "Um,", ducoup: "Du coup,", enfait: "En fait,", ben: "Ben,", jepense: "Je pense que", jecrois: "Je crois que", jesaispas: "Je sais pas,", actually: "Actually,", anyway: "Anyway,", basically: "Basically," };
+// Applied from the innermost mark outward, so a restart stays a restart ("je je") under any prefix.
+const FR_ORDER: FrMark[] = ["restart", "peutetre", "voila", "jepense", "jecrois", "jesaispas", "actually", "anyway", "basically", "enfait", "ducoup", "ben", "um", "euh"];
+function applyFr(s: string, m: FrMark): string {
+  if (m === "restart") {
+    const w = s.split(" ");
+    return [w[0], w[0]!.toLowerCase(), ...w.slice(1)].join(" ");
+  }
+  if (m === "peutetre") return s.replace(/\s*([.?!])$/, ", peut-être$1");
+  if (m === "voila") return s.replace(/\s*([.?!])$/, ", voilà$1");
+  return `${FR_PREFIX[m]} ${s[0]!.toLowerCase()}${s.slice(1)}`;
+}
+
+export interface FrenchPlan {
+  id: string;
+  start: string; // ISO with offset
+  casual?: boolean;
+  sentences: number;
+  wpm: number; // the pace the lines are timed at
+  marks: Partial<Record<FrMark, number>>;
+}
+
+const USUAL_CLASS: Partial<Record<FrMark, number>> = { euh: 5, um: 4, ducoup: 3, enfait: 2, ben: 2, jepense: 4, peutetre: 3, jecrois: 2, jesaispas: 1, restart: 3, actually: 1, anyway: 1 };
+export const FRENCH_PLANS: FrenchPlan[] = [
+  { id: "demo-fr-0929", start: "2026-09-29T18:05:00-04:00", sentences: 30, wpm: 88, marks: USUAL_CLASS },
+  { id: "demo-fr-1001", start: "2026-10-01T18:05:00-04:00", sentences: 30, wpm: 90, marks: USUAL_CLASS },
+  { id: "demo-fr-1003", start: "2026-10-03T14:30:00-04:00", casual: true, sentences: 12, wpm: 96, marks: { euh: 2, ducoup: 1, ben: 1, jepense: 1, peutetre: 1, jesaispas: 1, restart: 1, anyway: 1 } },
+  { id: "demo-fr-1006", start: "2026-10-06T18:05:00-04:00", sentences: 30, wpm: 91, marks: USUAL_CLASS },
+  { id: "demo-fr-1008", start: "2026-10-08T18:05:00-04:00", sentences: 30, wpm: 93, marks: USUAL_CLASS },
+  { id: "demo-fr-1010", start: "2026-10-10T14:30:00-04:00", casual: true, sentences: 12, wpm: 97, marks: { euh: 2, um: 1, enfait: 1, jepense: 1, jecrois: 1, peutetre: 1, restart: 1, actually: 1 } },
+  { id: "demo-fr-1013", start: "2026-10-13T18:05:00-04:00", sentences: 30, wpm: 94, marks: USUAL_CLASS },
+  // This week
+  { id: "demo-fr-1015", start: "2026-10-15T18:05:00-04:00", sentences: 40, wpm: 98, marks: { euh: 2, um: 2, ducoup: 1, voila: 1, jepense: 5, peutetre: 4, jecrois: 3, jesaispas: 1, restart: 4, actually: 6, anyway: 5, basically: 4 } },
+  { id: "demo-fr-1017", start: "2026-10-17T14:30:00-04:00", casual: true, sentences: 12, wpm: 104, marks: { um: 1, jepense: 1, peutetre: 1, jesaispas: 1, restart: 1, actually: 2, anyway: 1 } },
+];
+// The thin week (test/french-demo.test.ts): this week without its class evening leaves only the
+// Saturday chat, too little French to compare.
+export const FRENCH_THIS_WEEK_CLASS = "demo-fr-1015";
+
+export function buildFrenchSessions(): StatSession[] {
+  return FRENCH_PLANS.map((p, si) => {
+    const r = rng(5000 + si);
+    const src = p.casual ? CASUAL_FR : CLASS_FR;
+    const pool = [...src];
+    const text: string[] = [];
+    for (let i = 0; i < p.sentences; i++) text.push(pool.splice(Math.floor(r() * pool.length), 1)[0] ?? src[i % src.length]!);
+    // Each sentence takes at most two marks.
+    const slots = [...text.keys(), ...text.keys()];
+    const placed: FrMark[][] = text.map(() => []);
+    for (const m of FR_ORDER) for (let k = 0; k < (p.marks[m] ?? 0); k++) {
+      let at = Math.floor(r() * slots.length);
+      // a sentence never takes the same mark twice
+      for (let tries = 0; tries < slots.length && placed[slots[at]!]!.includes(m); tries++) at = (at + 1) % slots.length;
+      placed[slots.splice(at, 1)[0]!]!.push(m);
+    }
+    const lines = text.map((t0, i) => {
+      const t = [...placed[i]!].sort((a, b) => FR_ORDER.indexOf(a) - FR_ORDER.indexOf(b)).reduce(applyFr, t0);
+      const spokenAt = Date.parse(p.start) + i * 25_000;
+      const words = t.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
+      return { key: `u:${p.id}:${i}`, text: t, dom: "fr" as const, uncertain: false, spokenAt, spokenEndAt: spokenAt + Math.round((words / p.wpm) * 60_000) };
+    });
+    const startMs = Date.parse(p.start);
+    return { id: p.id, kind: "conversation" as const, startMs, endMs: startMs + text.length * 25_000, lines, synthetic: true, speakers: p.casual ? 3 : 8 };
+  });
+}

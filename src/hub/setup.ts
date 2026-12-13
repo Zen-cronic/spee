@@ -27,6 +27,9 @@ export interface Setup {
   demo: DemoDirector | null;
   ingest?: LiveIngest | null; // live mode: finished Bee conversations become stats sessions (ingest.ts)
   stateDir: string | null; // where plugins persist (<stateDir>/<plugin>/): live "real", demo "out/demo" or null (memory only)
+  // Demo only: the synthetic French week (fixtures/demo/french-sessions.json), read by GET /api/french
+  // alone, so the English stats never count it. Live mode reads French from the real sessions.
+  frenchSessions?: StatSession[];
   pace: number; // demo replay pace (1 = real time; live mode is always 1)
   describe: Record<string, unknown>;
   stop(): void;
@@ -273,6 +276,8 @@ export function demoSetup(opts: { pace?: number; fixturesDir?: string; stateDir?
   const sessions = readJson<{ sessions: StatSession[] }>(join(dir, "sessions.json")).sessions;
   const prereg = readJson<TransferPrereg>(join(dir, "prereg-transfer.json"));
   const demo = readJson<{ calendar: { title: string; startsAt: string }[] }>(join(dir, "demo.json"));
+  const frPath = join(dir, "french-sessions.json");
+  const frenchSessions = existsSync(frPath) ? readJson<{ sessions: StatSession[] }>(frPath).sessions : [];
   const stateDir = opts.stateDir === undefined ? "out/demo" : opts.stateDir;
   const deckPath = stateDir ? join(stateDir, "deck.json") : null;
   if (deckPath) saveHubDeck(deckPath, deck); // fresh copy every start: demo runs are reproducible
@@ -309,6 +314,7 @@ export function demoSetup(opts: { pace?: number; fixturesDir?: string; stateDir?
     stream: null,
     demo: director,
     stateDir,
+    frenchSessions,
     pace,
     describe: { mode: "demo", label: DEMO_LABEL, ...(hub.statsUntil != null ? { statsUntil: new Date(hub.statsUntil).toISOString() } : {}), beeStream: "REPLAY of recorded-shape Bee events (no Watch, no network)", pace, demoNow: new Date(DEMO_EPOCH).toISOString(), fixtures: dir, stateDir },
     stop: () => director!.stop(),

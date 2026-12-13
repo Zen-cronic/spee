@@ -15,8 +15,8 @@
 //      /ws (WebSocket upgrade)                      with the pair token: the subprotocol
 //                                                   "k.<base64url(PAIR_TOKEN)>" (the phone page), or
 //                                                   ?k=$PAIR_TOKEN (older clients)
-//      GET /api/stats, /api/transfer, /api/recaps   with the pair token in the header
-//                                                   x-pair-token: <base64url(PAIR_TOKEN)> (the phone's
+//      GET /api/stats, /api/transfer, /api/recaps,  with the pair token in the header
+//          /api/french, /api/display                x-pair-token: <base64url(PAIR_TOKEN)> (the phone's
 //                                                   Progress tab; read-only, never in the URL)
 //    Anything else gets 403 {error:"forbidden"}; a refused upgrade gets its socket destroyed.
 //    A TCP tunnel (ngrok tcp, ssh -R) carries no proxy header and arrives from loopback, so it would
@@ -51,7 +51,7 @@ import { forwardedClient } from "vega-voice-bridge/hub";
 import { WS_TOKEN_PREFIX } from "./contract.js";
 import type { Duplex } from "node:stream";
 
-export const PUBLIC_ROUTES = ["POST /alexa", "GET /p/*", "GET /sim/*", "/mcp (Authorization: Bearer $MCP_TOKEN)", "/ws upgrade (pair token as subprotocol k.<base64url> or ?k=)", "GET /api/stats, /api/transfer, /api/recaps (pair token as x-pair-token: <base64url>)"];
+export const PUBLIC_ROUTES = ["POST /alexa", "GET /p/*", "GET /sim/*", "/mcp (Authorization: Bearer $MCP_TOKEN)", "/ws upgrade (pair token as subprotocol k.<base64url> or ?k=)", "GET /api/stats, /api/transfer, /api/recaps, /api/french, /api/display (pair token as x-pair-token: <base64url>)"];
 export const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-forwarded-host", "x-real-ip", "cf-connecting-ip"];
 // Vite dev servers that proxy /api, /ws and /mcp to the hub (tv/web, web/phone, web/sim).
 export const DEV_ORIGIN_PORTS = [5183, 5184, 5175];
@@ -310,8 +310,9 @@ export function gateHttp(req: IncomingMessage, path: string, tokens: GateTokens,
 
 // The phone page's Progress tab reads these through a tunnel (or from the LAN without --lan) with the
 // pair token in PAIR_HEADER. Read-only and exact: not /api/recaps/<id>, /api/live, /api/settings, SSE
-// or any POST. The Origin check above still runs first, so a foreign page holding the token is refused.
-export const PAIRED_READS = ["/api/stats", "/api/transfer", "/api/recaps"];
+// or any POST (POST /api/display, "hide my numbers", stays trusted-only). The Origin check above
+// still runs before this check, so a foreign page holding the token is refused.
+export const PAIRED_READS = ["/api/stats", "/api/transfer", "/api/recaps", "/api/french", "/api/display"];
 export const PAIR_HEADER = "x-pair-token";
 
 // The pair token from PAIR_HEADER (base64url, as in the WebSocket subprotocol, so any token value is

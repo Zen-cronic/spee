@@ -100,7 +100,7 @@ export async function run(ctx: CheckCtx): Promise<CheckResult> {
   const tunnel = { "x-forwarded-for": "203.0.113.7", host: "abc123.ngrok-free.app" };
   const header = pairHeaders(ctx.tokens.pair)[PAIR_HEADER]!;
   const paired = { ...tunnel, [PAIR_HEADER]: header };
-  const reads = ["/api/stats?range=week", "/api/transfer", "/api/recaps?limit=3"];
+  const reads = ["/api/stats?range=week", "/api/transfer", "/api/recaps?limit=3", "/api/french", "/api/display"];
   const pairedReads = await Promise.all(reads.map((p) => ctx.raw(p, { headers: paired })));
   const refused = await Promise.all(reads.map((p) => ctx.raw(p, { headers: { ...tunnel, [PAIR_HEADER]: "bm90LXRoZS10b2tlbg" } })));
   check(pairedReads.every((r) => r.status === 200) && refused.every((r) => r.status === 403), `Progress reads through a tunnel: 200 with the pair token in ${PAIR_HEADER}, 403 with a wrong one (${pairedReads.map((r) => r.status).join("/")}, ${refused.map((r) => r.status).join("/")})`);

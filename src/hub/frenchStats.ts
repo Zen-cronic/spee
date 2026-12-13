@@ -194,7 +194,9 @@ export function frenchReport(all: StatSession[], o: { nowMs: number; tz?: string
   const enough = weekWords >= FR_MIN_WORDS;
 
   let beforeAfter: TransferReport | null = null;
-  let beforeAfterNote = "The French before/after check starts once its habits are pre-registered (prereg/transfer-fr.json).";
+  // On screen as it is (the TV's French tab, the phone): plain words, no file names. The file that
+  // starts it is prereg/transfer-fr.json (docs/CONTRACT.md).
+  let beforeAfterNote = "The before and after check for your French starts once you choose, ahead of time, which French habits to practise.";
   if (o.prereg && o.prereg.lang === "fr") {
     beforeAfter = transfer({ sessions: ss, selected: true, prereg: o.prereg, preregPath: o.preregPath ?? "prereg/transfer-fr.json", drills: o.drills ?? [], nowMs: o.nowMs, tz: o.tz });
     beforeAfterNote = beforeAfter.headline;

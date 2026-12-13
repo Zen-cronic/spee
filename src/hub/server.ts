@@ -523,7 +523,8 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
         return send(res, 200, t);
       }
       case "GET /api/french": {
-        const r = frenchReport(hub.sessionsFor("bee"), { nowMs: hub.clock(), tz: hub.tz, classSlot, marks: frMarks.marks, prereg: frPrereg, preregPath: frPreregPath ?? undefined, drills: hub.drillEvents(), synthetic: hub.mode === "demo" });
+        // demo mode adds its synthetic French week (setup.ts frenchSessions); live mode has none
+        const r = frenchReport([...hub.sessionsFor("bee"), ...(setup.frenchSessions ?? [])], { nowMs: hub.clock(), tz: hub.tz, classSlot, marks: frMarks.marks, prereg: frPrereg, preregPath: frPreregPath ?? undefined, drills: hub.drillEvents(), synthetic: hub.mode === "demo" });
         return send(res, 200, { dataLabel: hub.dataLabel, ...(display.settings.hideNumbers ? hideNumbers(r) : { ...r, numbersHidden: false }) });
       }
       case "POST /api/french/setting": {

@@ -2,7 +2,7 @@
 //   npm run demo:fixtures
 // Deterministic: test/hub-demo.test.ts checks the committed files match a fresh build.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { DEMO_CALENDAR, DEMO_DEFAULT_CYCLE, DEMO_EPOCH, DEMO_LABEL, DEMO_SCENARIOS, DEMO_WEARER, buildAttempts, buildDeck, buildPrereg, buildSessions } from "../src/hub/demoData.js";
+import { DEMO_CALENDAR, DEMO_DEFAULT_CYCLE, DEMO_EPOCH, DEMO_LABEL, DEMO_SCENARIOS, DEMO_WEARER, buildAttempts, buildDeck, buildFrenchSessions, buildPrereg, buildSessions } from "../src/hub/demoData.js";
 
 export function demoFixtures(): Record<string, unknown> {
   const deck = buildDeck();
@@ -12,6 +12,7 @@ export function demoFixtures(): Record<string, unknown> {
     "deck.json": { note, ...deck },
     "attempts.json": { note, attempts: buildAttempts(deck) },
     "prereg-transfer.json": buildPrereg(),
+    "french-sessions.json": { note: `${note} French class and casual chats for the French tab, kept apart from the English sessions.`, sessions: buildFrenchSessions() },
     "demo.json": { note, now: new Date(DEMO_EPOCH).toISOString(), wearer: DEMO_WEARER, calendar: DEMO_CALENDAR.map((e) => ({ title: e.title, startsAt: new Date(e.startsAt).toISOString() })), scenarios: DEMO_SCENARIOS, defaultCycle: DEMO_DEFAULT_CYCLE },
   };
 }
