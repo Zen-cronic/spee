@@ -82,6 +82,7 @@ Notes on how the rules are computed:
 - The rate of speech is the median per-line rate in `real/corpus.json`. It was 140 wpm on 2026-10-16, and 140 is also the fallback and the demo value.
 - The demo baseline (synthetic week) is 1834 words, hedges 1.2, "like" 1.58 and fillers 2.07 per 100, at 140 wpm.
 - **The usual for the setting.** A recap compares with the wearer's usual in that conversation's setting when the setting has at least 400 words ("Settings" below), otherwise with this baseline.
+- **Which usual each output uses.** The live rules and the wrist nudge always use this overall baseline. A recap, and "how am I doing?" when it reads a recap, use the setting's usual once the setting has 400 words, and this baseline until then. A recap whose setting is corrected later keeps the usual it was made with and says where it came from ("Settings" below).
 
 ## Policy defaults (frozen in the contract)
 

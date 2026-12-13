@@ -14,7 +14,7 @@ The explainer page, with a stand-up you can step through: https://spee.live
 
 ## What it does
 
-- **Learns how I usually speak.** From the lines Bee tags as mine, Spee counts unsure words ("I guess", "maybe", "kind of"), fillers ("like", "um", "you know"), vague answers ("that thing") and starting over ("the the"), and tracks my pace and long turns. Each count is compared with my usual in that setting: a meeting, work talk or a casual chat.
+- **Learns how I usually speak.** From the lines Bee tags as mine, Spee counts unsure words ("I guess", "maybe", "kind of"), fillers ("like", "um", "you know"), vague answers ("that thing") and starting over ("the the"), and tracks my pace and long turns. Each recap compares these with my usual for that setting: a meeting, work talk or a casual chat. Until a setting has 400 words of my speech, it uses my overall usual.
 - **Tells me once, on my wrist.** With live coaching on, a streak of unsure words or "like" sends one short cue to my Watch. Then it stays quiet for a while.
 - **Recaps each conversation.** What ran above my usual, my pace, and one of my own lines said plainly.
 - **Lets me practise with Alexa.** Alexa gives me one of my own fumbled lines to say again. The grade comes from what Bee heard, not from Alexa.
@@ -22,9 +22,13 @@ The explainer page, with a stand-up you can step through: https://spee.live
 
 ## What makes it different
 
-Spee is with me through the workday, not in a lesson: while Bee records, it hears my real meetings, work talk and casual chats, and with live coaching on it can nudge my wrist mid-conversation. My practice plan comes from my own data: the drills are lines I actually said, they come back on a spaced schedule (sooner when I fumble one or the habit shows up again), and every rate is checked against my own usual for that setting. Spee only coaches me: it keeps a line's text only when Bee tags it as mine, and other voices, and lines Bee doesn't tag, are only word counts; on 2026-10-16, Bee's live tag named me on 8 of 9 lines (FL-8 in `FRICTION_LOG.md`). The wrist cue isn't on a timer: it comes when I hit a streak against my own usual, at least twice my usual rate and never fewer than 3 unsure words or 4 "like"s inside 2 minutes. That streak gets one cue, then at least 3 minutes before any other nudge and 10 before the same one again.
+Spee is with me through the workday, not in a lesson. While Bee records, it hears my real meetings, work talk and casual chats. With live coaching on, it can nudge my wrist mid-conversation.
 
-e 2 minutes. That streak gets one cue, then at least 3 minutes before any other nudge and 10 before the same one again.
+My practice plan comes from my own data. The drills are lines I actually said. They come back on a spaced schedule, sooner when I fumble one or the habit shows up again. Every rate is compared with my own usual: a recap with my usual for that setting (my overall usual until the setting has 400 words of my speech), and a live streak with my overall usual.
+
+Spee only coaches me. It keeps a line's text only when Bee tags it as mine. Other voices, and lines Bee doesn't tag, are only word counts. On 2026-10-16, Bee's live tag named me on 8 of 9 lines (FL-8 in `FRICTION_LOG.md`).
+
+The wrist cue isn't on a timer. It comes when I hit a streak: at least twice my usual rate, and never fewer than 3 unsure words or 4 "like"s inside 2 minutes. That streak gets one cue. Then Spee waits at least 3 minutes before any other nudge, and 10 before the same one again.
 
 ## How it works
 
@@ -37,11 +41,11 @@ flowchart LR
   P["Phone page<br/>practice mic"] <--> H
 ```
 
-1. **Bee hears me.** `bee stream` sends the hub each line as Bee transcribes it, and Bee tags which lines are mine. Other voices are only counted, never stored. Bee's live tag named the wearer on 8 of 9 lines when we measured it on 2026-10-16 (FL-8 in `FRICTION_LOG.md`).
+1. **Bee hears me.** `bee stream` sends the hub each line as Bee transcribes it, and Bee tags which lines are mine. Other voices are only counted, never stored. Bee's live tag named the wearer on 8 of 9 lines when I measured it on 2026-10-16 (FL-8 in `FRICTION_LOG.md`).
 2. **Plain code decides.** Fixed word lists and Bee's timing measure the habits. `src/hub/grade.ts` grades every drill and names the rule behind each verdict. A model (Claude on Amazon Bedrock) only drafts practice lines for vague answers and, if I turn it on, rewords a recap.
 3. **Bee carries the cue back.** A nudge is a Bee to-do with an alarm, so it buzzes my wrist. Live nudges are off until I ask for them, and capped: 3 minutes between any two, 6 an hour, none at night.
 4. **Alexa is the coach I ask.** "Quiz me" starts a drill, and "how did I do?" gives Bee's verdict. "How am I doing?" sums up my current conversation or last recap, "turn on live coaching" switches on the nudges, and "did it transfer?" reads the before/after check. On Alexa, say "Alexa, ask Speech Coach to quiz me". `npm run alexa:deploy` also sets up "Spee Coach" and "Spee" as extra development skills, not yet tried on a device ([`docs/alexa.md`](docs/alexa.md)). The same tools are an MCP server, and `/sim/` is a browser client for it.
-5. **Fire TV and the phone.** The Fire TV app (React Native for Vega) shows the week, live drills and the check. The phone page is the practice microphone for pace, volume and pitch. Both connect through `vega-voice-bridge`, a pairing and relay library of mine, vendored in `vendor/` ([see it on a Fire TV Stick](https://youtu.be/D6p50MpE-wE)).
+5. **Fire TV and the phone.** The Fire TV app (React Native for Vega) shows the week, live drills and the check. The phone page is the practice microphone for pace, volume and pitch. Both connect through `vega-voice-bridge`, a pairing and relay library of mine, published on npm and vendored in `vendor/` ([see it on a Fire TV Stick](https://youtu.be/D6p50MpE-wE)).
 6. **An Agent Skill.** `skills/speaking-coach/SKILL.md` lets an agent warm me up before a meeting and send one if-then cue to my wrist 8 to 12 minutes before it, through the same capped queue.
 
 The full architecture, the hub's API and the privacy design are in [`docs/how-it-works.md`](docs/how-it-works.md).
@@ -90,7 +94,7 @@ Real transcripts contain other people's speech. Only lines Bee tags as mine are 
 
 ## Built with
 
-Bee on Apple Watch and the Bee CLI · Alexa Skills Kit and APL · Fire TV on Vega OS (React Native for Vega) · Amazon Bedrock (Claude) · Model Context Protocol · Node.js and TypeScript · React · Vitest · `vega-voice-bridge`.
+Bee on Apple Watch and the Bee CLI, Alexa Skills Kit and APL, Fire TV on Vega OS (React Native for Vega), Amazon Bedrock (Claude), Model Context Protocol, Node.js and TypeScript, React, Vitest, `vega-voice-bridge`.
 
 ## Where this is going
 
