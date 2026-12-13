@@ -6,7 +6,7 @@
 //   R1 nonempty  the attempt has at least one word.
 //   R2 habit     the card's target habit occurs 0 times beyond its occurrences in the target
 //                sentence itself (a hedge card fails on "I guess"; a vague card fails on "that thing").
-//   R3 fillers   fillers (taxonomy: EN um/uh/filler "like"/"you know"; FR um/uh/euh/ben/bah)
+//   R3 fillers   fillers (EN um/uh/filler "like"/"you know"; FR the French filler list in frenchHabits.ts)
 //                beyond those in the target sentence: at most MAX_FILLERS (0).
 //   R4 content   weighted token recall of the target sentence >= CONTENT_THRESHOLD (0.8), with
 //                fuzzy word matching for ASR slips (src/hub/fuzzy.ts); function words weigh 0.5.
@@ -21,6 +21,11 @@
 import { countPhrase, levenshtein, normTokens, align, type Lang } from "./fuzzy.js";
 import { habitMatches, type Habit } from "./habits.js";
 import { FILLER_RE, HEDGE_RE, listRe } from "../real/text.js";
+import { frFillers, frUnsure } from "./frenchHabits.js";
+
+// The filler and unsure-word lists per language: English from src/real/text.ts, French from frenchHabits.ts.
+const fillersIn = (t: string, lang: Lang) => (lang === "fr" ? frFillers(t) : listRe(t, FILLER_RE.en));
+const hedgesIn = (t: string, lang: Lang) => (lang === "fr" ? frUnsure(t) : listRe(t, HEDGE_RE.en));
 
 export const GRADER_VERSION = 1;
 export const MAX_FILLERS = 0;
@@ -91,8 +96,8 @@ export function grade(card: GradeCard, attemptText: string, habitText: string = 
   const heard = normTokens(text, lang);
 
   const habitFound = excess(habitMatches(card.habit, habitSrc, lang), habitMatches(card.habit, resay, lang));
-  const fillers = excess(listRe(habitSrc, FILLER_RE[lang]), listRe(resay, FILLER_RE[lang]));
-  const hedges = listRe(habitSrc, HEDGE_RE[lang]);
+  const fillers = excess(fillersIn(habitSrc, lang), fillersIn(resay, lang));
+  const hedges = hedgesIn(habitSrc, lang);
 
   const a = align(target, heard);
   const missing = target.filter((_, i) => !a.matched[i]);

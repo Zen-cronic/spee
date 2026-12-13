@@ -74,7 +74,7 @@ export interface AsOf {
 
 // v1 payloads (unchanged; mirrored here import-free)
 
-export type HabitKind = "filler" | "hedge" | "vague" | "restart" | "trailing" | "yeah-tic" | "error" | "vocab";
+export type HabitKind = "filler" | "hedge" | "vague" | "restart" | "trailing" | "yeah-tic" | "error" | "vocab" | "english";
 export interface Habit {
   kind: HabitKind;
   targets: string[];

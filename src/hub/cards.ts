@@ -4,6 +4,7 @@ import type { Card } from "../real/deck.js";
 import { FILLER_RE, HEDGE_RE, listRe } from "../real/text.js";
 import { FUNCTION_WORDS, normTokens } from "./fuzzy.js";
 import { vagueMatches, type Habit } from "./habits.js";
+import { frFillers } from "./frenchHabits.js";
 
 export interface HubCard extends Card {
   habit?: Habit;
@@ -19,7 +20,7 @@ const uniq = <T>(xs: T[]) => [...new Set(xs)];
 // The habit a card targets, from its kind/type and its own "said" excerpt.
 export function deriveHabit(c: Card): Habit {
   if (c.kind === "filler") {
-    const fs = uniq(listRe(c.said, FILLER_RE[c.lang]).map((m) => m.replace(/(.)\1+$/, "$1")));
+    const fs = uniq(c.lang === "fr" ? frFillers(c.said) : listRe(c.said, FILLER_RE.en).map((m) => m.replace(/(.)\1+$/, "$1")));
     return { kind: "filler", targets: fs, label: fs.length ? `fillers: ${fs.map((f) => `"${f}"`).join(", ")}` : "fillers" };
   }
   if (c.kind === "vocab") return { kind: "vocab", targets: [c.said.toLowerCase()], label: `say "${c.fix}" in French, not "${c.said}"` };

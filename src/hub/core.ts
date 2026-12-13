@@ -710,7 +710,7 @@ export class CoachHub extends EventEmitter {
       .filter((a) => a.counted && (until == null || a.createdAt <= until))
       .map((a) => {
         const c = this.card(a.cardId);
-        return { at: a.createdAt, habitKeys: c ? habitKeysOf(habitOf(c)) : [] };
+        return { at: a.createdAt, habitKeys: c ? habitKeysOf(habitOf(c), c.lang === "fr" ? "fr" : "en") : [] };
       });
   }
 

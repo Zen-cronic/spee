@@ -9,8 +9,9 @@
 import { splitSentences } from "../analyze/segment.js";
 import { sentenceKind, VAGUE_RE_EN, YEAH_TIC_RE } from "../real/talk.js";
 import { FILLER_RE, HEDGE_RE, listRe, repeats } from "../real/text.js";
+import { englishWords, frFillers, frRestarts, frUnsure } from "./frenchHabits.js";
 
-export type HabitKind = "filler" | "hedge" | "vague" | "restart" | "trailing" | "yeah-tic" | "error" | "vocab";
+export type HabitKind = "filler" | "hedge" | "vague" | "restart" | "trailing" | "yeah-tic" | "error" | "vocab" | "english";
 
 export interface Habit {
   kind: HabitKind;
@@ -35,8 +36,9 @@ export function countLiteral(text: string, phrase: string): number {
   return (norm(text).match(new RegExp(`(?<![\\p{L}\\p{N}'])${esc}(?![\\p{L}\\p{N}'])`, "giu")) ?? []).length;
 }
 
-const fillersOf = (text: string, lang: "en" | "fr") => listRe(text, FILLER_RE[lang]).map((m) => m.replace(/(.)\1+$/, "$1"));
-const hedgesOf = (text: string, lang: "en" | "fr") => listRe(text, HEDGE_RE[lang]);
+// English keeps its lists in src/real/text.ts; French uses the plain French lists in frenchHabits.ts.
+const fillersOf = (text: string, lang: "en" | "fr") => (lang === "fr" ? frFillers(text) : listRe(text, FILLER_RE.en).map((m) => m.replace(/(.)\1+$/, "$1")));
+const hedgesOf = (text: string, lang: "en" | "fr") => (lang === "fr" ? frUnsure(text) : listRe(text, HEDGE_RE.en));
 
 // Matches of one habit kind in a text, as lowercase phrases. Targets narrow filler/hedge/vague.
 export function habitMatches(h: Pick<Habit, "kind" | "targets">, text: string, lang: "en" | "fr" = "en"): string[] {
@@ -54,7 +56,11 @@ export function habitMatches(h: Pick<Habit, "kind" | "targets">, text: string, l
       return [...lex, ...extra];
     }
     case "restart":
+      if (lang === "fr") return new Array<string>(frRestarts(text)).fill("restart");
       return new Array<string>(repeats(text.replace(/\b(?:um+|uh+|euh+)\b/gi, " "))).fill("restart");
+    case "english":
+      // English words dropped into French: every listed English word, or only the card's own words.
+      return only(englishWords(text));
     case "trailing":
       return splitSentences(text)
         .filter((s) => sentenceKind(s) === "trailing")
@@ -69,9 +75,41 @@ export function habitMatches(h: Pick<Habit, "kind" | "targets">, text: string, l
 
 // Habit keys: the stable names used by stats, transfer and the pre-registration file.
 //   fillers | filler:<word> | hedges | hedge:<phrase> | vague | restart | trailing | yeah-tic
-export const HABIT_KEYS_HELP = "fillers | filler:<word> | hedges | hedge:<phrase> | vague | restart | trailing | yeah-tic";
+// French keys start with "fr:" and are counted on French lines only (frenchHabits.ts):
+//   fr:fillers | fr:filler:<word> | fr:unsure | fr:unsure:<phrase> | fr:restart | fr:english
+export const HABIT_KEYS_HELP = "fillers | filler:<word> | hedges | hedge:<phrase> | vague | restart | trailing | yeah-tic | fr:fillers | fr:filler:<word> | fr:unsure | fr:unsure:<phrase> | fr:restart | fr:english";
+
+/** The language a habit key is counted in: "fr" for the fr:* keys, else "en". */
+export const keyLang = (key: string): "en" | "fr" => (key.startsWith("fr:") ? "fr" : "en");
+
+function parseFrenchKey(key: string): Habit | null {
+  const [kind, ...rest] = key.slice(3).split(":");
+  const target = rest.join(":").trim().toLowerCase();
+  switch (kind) {
+    case "fillers":
+      return { kind: "filler", targets: [], label: "French fillers (euh, ben, genre, du coup...)" };
+    case "filler":
+      return target ? { kind: "filler", targets: [target], label: `French filler "${target}"` } : null;
+    case "unsure":
+      return { kind: "hedge", targets: [], label: "unsure words in French (je pense, peut-être, un peu...)" };
+    case "restart":
+      return { kind: "restart", targets: [], label: "starting over in French (je je, j'ai j'ai)" };
+    case "english":
+      return { kind: "english", targets: [], label: "English words in your French" };
+    default:
+      return null;
+  }
+}
 
 export function parseHabitKey(key: string): Habit | null {
+  if (key.startsWith("fr:")) {
+    const [, kind, ...rest] = key.split(":");
+    if (kind === "unsure" && rest.length) {
+      const target = rest.join(":").trim().toLowerCase();
+      return target ? { kind: "hedge", targets: [target], label: `unsure words in French ("${target}")` } : null;
+    }
+    return parseFrenchKey(key);
+  }
   const [kind, ...rest] = key.split(":");
   const target = rest.join(":").trim().toLowerCase();
   switch (kind) {
@@ -96,13 +134,15 @@ export function parseHabitKey(key: string): Habit | null {
   }
 }
 
-export function countHabitKey(key: string, text: string, lang: "en" | "fr" = "en"): number {
+export function countHabitKey(key: string, text: string, lang: "en" | "fr" = keyLang(key)): number {
   const h = parseHabitKey(key);
   return h ? habitMatches(h, text, lang).length : 0;
 }
 
 // The umbrella key a specific key belongs to: "hedge:i guess" -> "hedges", "filler:like" -> "fillers".
 export function umbrellaOf(key: string): string | null {
+  if (key.startsWith("fr:filler:")) return "fr:fillers";
+  if (key.startsWith("fr:unsure:")) return "fr:unsure";
   if (key.startsWith("hedge:")) return "hedges";
   if (key.startsWith("filler:")) return "fillers";
   return null;
@@ -117,7 +157,21 @@ export function isRegistered(key: string, registered: ReadonlySet<string>): bool
 // The habit keys a card exercises (what a drill on it counts toward in the transfer check). A
 // targeted filler or hedge card also counts toward its umbrella ("fillers" / "hedges"), so a
 // pre-registration of all hedges sees a drill on "I guess".
-export function habitKeysOf(h: Habit): string[] {
+export function habitKeysOf(h: Habit, lang: "en" | "fr" = "en"): string[] {
+  if (lang === "fr") {
+    switch (h.kind) {
+      case "filler":
+        return [...h.targets.map((t) => `fr:filler:${t}`), "fr:fillers"];
+      case "hedge":
+        return [...h.targets.map((t) => `fr:unsure:${t}`), "fr:unsure"];
+      case "restart":
+        return ["fr:restart"];
+      case "english":
+        return ["fr:english"];
+      default:
+        return [];
+    }
+  }
   switch (h.kind) {
     case "filler":
       return [...h.targets.map((t) => `filler:${t}`), "fillers"];

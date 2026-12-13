@@ -35,6 +35,10 @@ import { createFixtureRouter } from "./fixtureV2.js";
 import { serveHome, type HomeStatus } from "./home.js";
 import { loadMaskTerms, maskDeep, maskStatus, setMaskTerms, type MaskMode } from "./mask.js";
 import { REPO_ROOT } from "./static.js";
+import { existsSync } from "node:fs";
+import { DisplayBook } from "./display.js";
+import { frenchReport, FrenchSettingMarks, hideNumbers, isFrenchSetting, parseClassSlot } from "./frenchStats.js";
+import { loadPrereg } from "./stats.js";
 
 export { CONTRACT_VERSION };
 export const DEFAULT_PORT = 8791; // Rack Board uses 8792, the bridge example 8800
@@ -131,6 +135,13 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   setMaskTerms(opts.maskTerms ?? (opts.maskDir ? loadMaskTerms(opts.maskDir) : []));
   log("hub.masking", { masking: maskStatus() });
   const tokens = resolveTokens({ PAIR_TOKEN: opts.pairToken ?? process.env.PAIR_TOKEN, MCP_TOKEN: opts.mcpToken ?? process.env.MCP_TOKEN }, print, setup.stateDir ? join(setup.stateDir, "tokens.json") : null, { rotate: !!opts.rotateTokens });
+  // French: your marks for each conversation's setting, the class schedule, the French before/after
+  // pre-registration (when it exists), and the "hide my numbers" display choice.
+  const display = new DisplayBook(setup.stateDir ?? null);
+  const frMarks = new FrenchSettingMarks(setup.stateDir ?? null);
+  const classSlot = parseClassSlot(process.env.COACH_FR_CLASS);
+  const frPreregPath = setup.demo ? null : "prereg/transfer-fr.json";
+  const frPrereg = frPreregPath && existsSync(frPreregPath) ? loadPrereg(frPreregPath) : null;
   const publicBaseUrl = ((opts.publicBaseUrl === undefined ? process.env.PUBLIC_BASE_URL : opts.publicBaseUrl) ?? "").trim().replace(/\/+$/, "") || null;
   const extraLanHosts = opts.extraLanHosts ?? [];
   const trustLan = opts.trustLan ?? process.env.HUB_TRUST_LAN === "1";
@@ -510,6 +521,26 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
           return send(res, 200, { ...t, habits: [h] });
         }
         return send(res, 200, t);
+      }
+      case "GET /api/french": {
+        const r = frenchReport(hub.sessionsFor("bee"), { nowMs: hub.clock(), tz: hub.tz, classSlot, marks: frMarks.marks, prereg: frPrereg, preregPath: frPreregPath ?? undefined, drills: hub.drillEvents(), synthetic: hub.mode === "demo" });
+        return send(res, 200, { dataLabel: hub.dataLabel, ...(display.settings.hideNumbers ? hideNumbers(r) : { ...r, numbersHidden: false }) });
+      }
+      case "POST /api/french/setting": {
+        const b = await body(req);
+        if (typeof b.session !== "string" || !hub.sessions.some((s) => s.id === b.session)) return fail(res, 404, "unknown_session", "session must be the id of a conversation the hub has");
+        if (b.setting !== null && !isFrenchSetting(b.setting)) return fail(res, 400, "bad_request", "setting must be class, volunteering, practice, casual or null (back to automatic)");
+        frMarks.set(b.session, b.setting as never);
+        return send(res, 200, { session: b.session, setting: b.setting });
+      }
+      case "GET /api/display":
+        return send(res, 200, display.settings);
+      case "POST /api/display": {
+        const b = await body(req);
+        if (typeof b.hideNumbers !== "boolean") return fail(res, 400, "bad_request", "hideNumbers (boolean) is required");
+        const d = display.set({ hideNumbers: b.hideNumbers });
+        hub.publishStats();
+        return send(res, 200, d);
       }
       case "GET /api/instrument": {
         // frozen (COACH_STATS_UNTIL): the conversations that started by then, and the freeze in asOf

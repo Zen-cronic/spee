@@ -17,7 +17,7 @@ import { countedLines, listRe, wordCount, FILLER_RE, HEDGE_RE } from "../real/te
 import { readJsonSafe } from "./atomic.js";
 import { FIRST_SIGNAL_MIN_WORDS, type AsOf } from "./contract.js";
 import { align, normTokens } from "./fuzzy.js";
-import { countHabitKey, habitMatches, isRegistered, parseHabitKey, umbrellaOf, vagueMatches } from "./habits.js";
+import { countHabitKey, habitMatches, isRegistered, keyLang, parseHabitKey, umbrellaOf, vagueMatches } from "./habits.js";
 
 export interface StatLine {
   key: string;
@@ -113,6 +113,8 @@ export function fromSource(ss: StatSession[], src: SourceSel): StatSession[] {
     .map((s) => (dup.beeLines.size && s.kind === "conversation" && s.lines.some((l) => dup.beeLines.has(l.key)) ? { ...s, lines: s.lines.filter((l) => !dup.beeLines.has(l.key)) } : s));
 }
 const enLines = (ss: StatSession[]) => ss.flatMap((s) => countedLines(s.lines));
+// The wearer's French lines: French-dominant and not flagged as possibly someone else's.
+export const frLines = (ss: StatSession[]) => ss.flatMap((s) => s.lines.filter((l) => !l.uncertain && l.dom === "fr"));
 
 export interface Rate {
   count: number;
@@ -193,7 +195,7 @@ export interface TransferPrereg {
   kind: "transfer";
   registered_at: string;
   registered_local: string;
-  lang: "en";
+  lang: "en" | "fr"; // "fr": the fr:* keys, counted on French lines (src/hub/frenchHabits.ts)
   basis: string;
   drilled: PreregHabit[];
   control: PreregHabit[];
@@ -425,11 +427,14 @@ export function wordsToSeeHalving(per100: number): number | null {
   return null;
 }
 
+// A French key (fr:*) is counted on the French lines, per 100 French words; every other key on the
+// English lines, as before.
 export function period(sessions: StatSession[], key: string, tz?: string): Period {
-  const texts = enLines(sessions).map((l) => l.text);
+  const lang = keyLang(key);
+  const texts = (lang === "fr" ? frLines(sessions) : enLines(sessions)).map((l) => l.text);
   const words = texts.reduce((n, t) => n + wordCount(t), 0);
   const h = parseHabitKey(key)!;
-  const count = texts.reduce((n, t) => n + habitMatches(h, t, "en").length, 0);
+  const count = texts.reduce((n, t) => n + habitMatches(h, t, lang).length, 0);
   const r = rate(count, words);
   const dates = sessions.map((s) => localDate(s.startMs, tz)).sort();
   return { sessions: sessions.length, words, count, per100: r.per100, ci95: r.ci95, from: dates[0] ?? null, to: dates.at(-1) ?? null };
