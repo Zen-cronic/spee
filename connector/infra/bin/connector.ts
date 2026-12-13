@@ -3,6 +3,9 @@
 //   -c dcr=on                 turn on dynamic client registration (off: ChatGPT uses CIMD)
 //   -c alertEmail=<email>     add the budget alert (the script reads it from the account's budgets)
 //   -c budgetUsd=<n>          the alert's monthly limit (default 5)
+//   -c alexaSkillId=<id>      the "spee french" skill: adds its Alexa Skills Kit trigger (the script
+//                             reads it from SSM, /spee-connector/alexa/skill-id)
+//   -c alexaVendorId=<id>     pins Alexa account-linking redirects to this developer account
 import { App } from "aws-cdk-lib";
 import { ConnectorStack } from "../lib/connector-stack.js";
 
@@ -15,4 +18,6 @@ new ConnectorStack(app, "SpeeConnector", {
   dcr: ctx("dcr") === "on",
   alertEmail: ctx("alertEmail") || undefined,
   budgetUsd: Number(ctx("budgetUsd") ?? 5),
+  alexaSkillId: ctx("alexaSkillId") || undefined,
+  alexaVendorId: ctx("alexaVendorId") || undefined,
 });

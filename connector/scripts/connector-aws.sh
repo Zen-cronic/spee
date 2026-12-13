@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Turns Spee's ChatGPT connector on AWS on and off with AWS CDK (CloudFormation underneath).
+# Turns Spee's connector on AWS (ChatGPT and Alexa) on and off with AWS CDK (CloudFormation underneath).
 #
 #   bash connector/scripts/connector-aws.sh status              read-only: stack, endpoints, whether they answer, users, items
 #   bash connector/scripts/connector-aws.sh diff                read-only: cdk diff against the deployed stack
 #   bash connector/scripts/connector-aws.sh up   [--yes] [--dry-run]   cdk deploy; prints the URL to add in ChatGPT
 #   bash connector/scripts/connector-aws.sh down [--yes] [--dry-run]   cdk destroy: removes the endpoint, accounts and data
 #   bash connector/scripts/connector-aws.sh add-user <email>    creates a sign-in account; Cognito emails a temporary password
+#   bash connector/scripts/connector-aws.sh alexa-secret [--rotate]   creates the Alexa account-linking client secret in
+#                                                               SSM Parameter Store (SecureString); never prints it
+#   bash connector/scripts/connector-aws.sh alexa-skill-id <id> records the "spee french" skill id in SSM, so `up` adds
+#                                                               its Alexa Skills Kit trigger (connector/scripts/alexa-skill.sh calls it)
 #
 # Without --yes, up and down ask before changing anything. --dry-run synthesizes and prints the rest.
 # Defaults: AWS_PROFILE=hackathon-1, region us-east-1, stack SpeeConnector. Override with AWS_PROFILE.
@@ -82,12 +86,21 @@ alert_email() {
     fi
   done
 }
+param() {
+  aws ssm get-parameter --name "$1" --query Parameter.Value --output text 2>/dev/null || true
+}
 cdk_ctx() {
-  local email
+  local email skill vendor
   email="$(alert_email)"
   [ "$email" = "None" ] && email=""
   CTX=(-c "dcr=${DCR:-off}" -c "domainPrefix=${DOMAIN_PREFIX:-spee-learner}")
   [ -n "$email" ] && CTX+=(-c "alertEmail=$email")
+  # The Alexa skill id and vendor id live in SSM (plain String parameters), so every deploy keeps the
+  # skill's trigger, from any machine.
+  skill="$(param /spee-connector/alexa/skill-id)"
+  vendor="$(param /spee-connector/alexa/vendor-id)"
+  [[ "$skill" =~ ^amzn1\.ask\.skill\.[A-Za-z0-9-]+$ ]] && CTX+=(-c "alexaSkillId=$skill")
+  [[ "$vendor" =~ ^[A-Z0-9]{6,20}$ ]] && CTX+=(-c "alexaVendorId=$vendor")
   return 0
 }
 
@@ -112,6 +125,12 @@ case "$CMD" in
     acct="$(aws sts get-caller-identity --query Account --output text)"
     b="$(aws budgets describe-budgets --account-id "$acct" --query "Budgets[?starts_with(BudgetName, 'spee-connector')].BudgetName" --output text 2>/dev/null || true)"
     say "Budget alert: ${b:-none}"
+    say "Alexa skill function: $(output AlexaFunctionName) (answers skill $(output AlexaSkillId))"
+    if aws ssm describe-parameters --parameter-filters "Key=Name,Values=/spee-connector/alexa/client-secret" --query 'length(Parameters)' --output text 2>/dev/null | grep -q '^1$'; then
+      say "Alexa account-linking secret: set (SSM SecureString)"
+    else
+      say "Alexa account-linking secret: not set (run alexa-secret)"
+    fi
     ;;
   diff)
     cdk_ctx
@@ -162,7 +181,44 @@ case "$CMD" in
       --desired-delivery-mediums EMAIL --query 'User.UserStatus' --output text
     say "Cognito has emailed $email a temporary password. Signing in with it asks for a new one."
     ;;
+  alexa-secret)
+    name=/spee-connector/alexa/client-secret
+    exists="$(aws ssm describe-parameters --parameter-filters "Key=Name,Values=$name" --query 'length(Parameters)' --output text)"
+    rotate=0
+    for a in "${ARGS[@]:-}"; do [ "$a" = "--rotate" ] && rotate=1; done
+    if [ "$exists" = 1 ] && [ "$rotate" = 0 ]; then
+      say "The Alexa client secret is already set ($name). --rotate replaces it; then run connector/scripts/alexa-skill.sh link again."
+      exit 0
+    fi
+    # 48 random bytes, base64url. It reaches the AWS CLI through a 0600 file in a private temporary
+    # folder, removed straight after, so it never appears in a process list or the terminal.
+    if [ "$DRY" = 1 ]; then
+      say "  [dry-run] would store a new random secret in $name (SecureString)"
+    else
+      tmp="$(mktemp -d)"
+      chmod 700 "$tmp"
+      (
+        umask 077
+        printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Description":"Spee connector: Alexa account-linking client secret (client id spee-alexa)","Value":"%s"}' \
+          "$name" "$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')" >"$tmp/p.json"
+      )
+      aws ssm put-parameter --cli-input-json "file://$tmp/p.json" --query Version --output text >/dev/null || {
+        rm -rf "$tmp"
+        die "could not store the secret"
+      }
+      rm -rf "$tmp"
+    fi
+    [ "$exists" = 1 ] || run aws ssm add-tags-to-resource --resource-type Parameter --resource-id "$name" --tags Key=project,Value=spee-connector
+    say "Stored the Alexa client secret in SSM ($name, SecureString). It is never printed."
+    ;;
+  alexa-skill-id)
+    id="${ARGS[0]:-}"
+    [[ "$id" =~ ^amzn1\.ask\.skill\.[A-Za-z0-9-]+$ ]] || die "usage: alexa-skill-id amzn1.ask.skill.<id>"
+    run aws ssm put-parameter --name /spee-connector/alexa/skill-id --type String --overwrite --value "$id" --query Version --output text >/dev/null
+    run aws ssm add-tags-to-resource --resource-type Parameter --resource-id /spee-connector/alexa/skill-id --tags Key=project,Value=spee-connector
+    say "Recorded the skill id. Run up to add its Alexa Skills Kit trigger."
+    ;;
   *)
-    die "unknown command: $CMD (status | diff | up | down | add-user <email>)"
+    die "unknown command: $CMD (status | diff | up | down | add-user <email> | alexa-secret | alexa-skill-id <id>)"
     ;;
 esac
