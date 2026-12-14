@@ -98,23 +98,27 @@ wait_built() {
 }
 
 link() {
-  local id="$1" api domain secret f
+  local id="$1" api domain assets secret f
   api="$(output ApiUrl)"
   domain="$(output SignInDomain | sed -E 's#^https://##')"
+  # The Alexa app only shows a sign-in page whose every content domain is listed. Cognito's
+  # hosted page loads its scripts and styles from a CloudFront domain, so list those too.
+  assets="$(curl -fsL "https://$domain/login?client_id=$(output CognitoClientId)&response_type=code&redirect_uri=$api/oauth/callback" 2>/dev/null \
+    | grep -oE '(src|href)="https://[^/"]+' | sed -E 's#^(src|href)="https://##' | grep -vxF "$domain" | sort -u | tr '\n' ' ' || true)"
   f="$TMP/account-linking.json"
   if [ "$DRY" = 1 ]; then
-    say "  [dry-run] would set account linking: AUTH_CODE, $api/oauth/authorize, $api/oauth/token, client spee-alexa, HTTP Basic, PKCE S256, scope spee:alexa"
+    say "  [dry-run] would set account linking: AUTH_CODE, $api/oauth/authorize, $api/oauth/token, client spee-alexa, HTTP Basic, PKCE S256, scope spee:alexa, domains: $domain $assets"
     return 0
   fi
   secret="$(aws ssm get-parameter --name /spee-connector/alexa/client-secret --with-decryption --query Parameter.Value --output text 2>/dev/null || true)"
   [ -n "$secret" ] || die "no client secret in SSM: bash connector/scripts/connector-aws.sh alexa-secret"
   (
     umask 077
-    SPEE_ALEXA_SECRET="$secret" jq -n --arg api "$api" --arg domain "$domain" '{accountLinkingRequest: {
+    SPEE_ALEXA_SECRET="$secret" jq -n --arg api "$api" --arg domain "$domain" --arg assets "$assets" '{accountLinkingRequest: {
       type: "AUTH_CODE",
       authorizationUrl: ($api + "/oauth/authorize"),
       accessTokenUrl: ($api + "/oauth/token"),
-      domains: [$domain],
+      domains: ([$domain] + ($assets | split(" ") | map(select(length > 0)))),
       clientId: "spee-alexa",
       clientSecret: env.SPEE_ALEXA_SECRET,
       accessTokenScheme: "HTTP_BASIC",
