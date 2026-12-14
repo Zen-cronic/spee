@@ -8,9 +8,9 @@ import { ALEXA_REDIRECT, ALEXA_SECRET, basicAuth, ISSUER, makeApp, signIn, USERS
 
 const NOW = Date.parse("2026-12-13T18:00:00Z");
 
-async function codeFor(app: ReturnType<typeof makeApp>, redirectUri = ALEXA_REDIRECT) {
+async function codeFor(app: ReturnType<typeof makeApp>, redirectUri = ALEXA_REDIRECT, state = "alexa-state-1") {
   const pkce = newPkce();
-  const q = new URLSearchParams({ response_type: "code", client_id: "spee-alexa", redirect_uri: redirectUri, code_challenge: pkce.challenge, code_challenge_method: "S256", state: "alexa-state-1", scope: "spee:alexa" });
+  const q = new URLSearchParams({ response_type: "code", client_id: "spee-alexa", redirect_uri: redirectUri, code_challenge: pkce.challenge, code_challenge_method: "S256", state, scope: "spee:alexa" });
   const a = await app.call(`/oauth/authorize?${q}`);
   if (a.status !== 302) return { status: a.status, pkce, code: "" };
   const up = new URL(a.headers.get("location")!);
@@ -29,6 +29,16 @@ describe("Alexa account linking", () => {
     expect(r.status).toBe(302);
     expect(r.back!.origin + r.back!.pathname).toBe(ALEXA_REDIRECT);
     expect(r.back!.searchParams.get("state")).toBe("alexa-state-1");
+    expect(r.code).toMatch(/^spc_/);
+  });
+
+  it("keeps Alexa's long encrypted state (over 512 characters) and returns it unchanged", async () => {
+    const app = makeApp({ now: () => NOW });
+    const long = "A2SAAEAE" + "x9-_.~Qz".repeat(150); // 1,208 characters, like the state the Alexa app sends
+    const r = await codeFor(app, ALEXA_REDIRECT, long);
+    expect(r.status).toBe(302);
+    expect(r.back!.searchParams.get("error")).toBeNull();
+    expect(r.back!.searchParams.get("state")).toBe(long);
     expect(r.code).toMatch(/^spc_/);
   });
 

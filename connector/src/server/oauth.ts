@@ -54,7 +54,8 @@ const LOOPBACK_REDIRECT = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d{2,5}
 // Alexa's account-linking redirect URLs (Alexa app in North America, Europe and Japan), each ending
 // in the skill developer's vendor id.
 const ALEXA_REDIRECT = /^https:\/\/(?:pitangui\.amazon\.com|layla\.amazon\.com|alexa\.amazon\.co\.jp)\/api\/skill\/link\/([A-Z0-9]{6,20})$/;
-const STATE = /^[\x21-\x7e]{1,512}$/;
+// Alexa sends a long encrypted state (often well over 512 characters), so allow up to 4 KB.
+const STATE = /^[\x21-\x7e]{1,4096}$/;
 
 export const resourceUrl = (cfg: Config, r: Resource) => (r === "mcp" ? cfg.resource : `${cfg.issuer}/${r}`);
 
