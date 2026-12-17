@@ -119,7 +119,14 @@ async function bodyValue(req: IncomingMessage): Promise<unknown> {
     return JSON.parse(s) as unknown;
   } catch {
     // A fixed message: the parser's own quotes the body near the error (a device token, a line said).
-    throw new Error("the body is not valid JSON");
+    throw new BadJsonError();
+  }
+}
+
+// A body that is not JSON. Every route, the plugins' included, answers it with this fixed message.
+export class BadJsonError extends Error {
+  constructor() {
+    super("the body is not valid JSON");
   }
 }
 
@@ -459,6 +466,7 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
         if (await pl.route(req, res, url, ctx)) return;
       } catch (err) {
         log("plugin.error", { plugin: pl.name, path, error: (err as Error).message });
+        if (err instanceof BadJsonError) return res.headersSent ? void res.end() : fail(res, 400, "bad_request", err.message);
         if (!res.headersSent) return fail(res, 500, "plugin_error", `${pl.name}: ${(err as Error).message}`);
         return void res.end();
       }
