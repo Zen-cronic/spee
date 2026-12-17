@@ -41,16 +41,11 @@ for (const [group, enumName] of [['radius', 'SpeeRadius'], ['space', 'SpeeSpace'
   lines.push('}');
 }
 lines.push('');
-lines.push('/// The font options on the font sheet. `picked` is nil until the pick.');
-lines.push('public struct SpeeFontFace: Sendable { public let display: String; public let text: String; public let textBold: String }');
-lines.push('public enum SpeeFontOptions {');
-const picked = tokens.font.picked;
-lines.push(`    public static let picked: String? = ${picked ? JSON.stringify(picked) : 'nil'}`);
-lines.push('    public static let files: [String: SpeeFontFace] = [');
-for (const [k, o] of Object.entries(tokens.font.options)) {
-  lines.push(`        ${JSON.stringify(k)}: SpeeFontFace(display: ${JSON.stringify(o.display.file)}, text: ${JSON.stringify(o.text.file)}, textBold: ${JSON.stringify(o.text.boldFile)}),`);
-}
-lines.push('    ]');
+lines.push('/// The picked font files, bundled from apple/Fonts.');
+lines.push('public enum SpeeFontFiles {');
+lines.push(`    public static let display = ${JSON.stringify(tokens.font.display.file)}`);
+lines.push(`    public static let text = ${JSON.stringify(tokens.font.text.file)}`);
+lines.push(`    public static let textBold = ${JSON.stringify(tokens.font.text.boldFile)}`);
 lines.push('}');
 const swift = lines.join('\n') + '\n';
 

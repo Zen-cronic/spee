@@ -28,43 +28,32 @@ struct TodayResponse: Codable, Sendable {
     let items: [TodayItem]
 }
 
-/// How a status reads on screen: the words, their colour and the verdict pill.
+/// How a status reads on screen. One status field gives one marker and one label in one colour,
+/// the same on every row, the cream card and the Watch. Bee blue words mean "checked by Bee"; the
+/// marker gives the result (lime said it, coral try again).
 struct StatusLook {
-    let words: String
-    /// The same status in the fewest words, for the wrist.
-    let short: String
-    let color: Color
-    let dot: Dot
-    let verdict: (text: String, fill: Color, ink: Color)?
-
-    enum Dot { case none, ring, filled }
+    enum Marker { case ring, filled }
+    let marker: Marker
+    let markerColor: Color
+    let label: String
+    let labelColor: Color
 
     init(_ status: TodayItem.Status, onPaper: Bool = false) {
+        let bee = onPaper ? SpeeColor.beeOnLight : SpeeColor.bee
+        let quiet = onPaper ? SpeeColor.inkDim : SpeeColor.dim
         switch status {
         case .todo:
-            words = "Not said yet"
-            short = "Not said yet"
-            color = onPaper ? SpeeColor.inkDim : SpeeColor.dim
-            dot = .none
-            verdict = nil
+            marker = .ring; markerColor = onPaper ? SpeeColor.inkDim : SpeeColor.faint
+            label = "Not said yet"; labelColor = quiet
         case .waiting:
-            words = "Said, Bee checks it on the next sync"
-            short = "Bee checks it next sync"
-            color = onPaper ? SpeeColor.inkDim : SpeeColor.dim
-            dot = .ring
-            verdict = nil
+            marker = .ring; markerColor = bee
+            label = "Said, waiting for Bee's check"; labelColor = quiet
         case .passed:
-            words = "Checked by Bee"
-            short = "by Bee"
-            color = onPaper ? SpeeColor.beeOnLight : SpeeColor.bee
-            dot = .filled
-            verdict = ("Said it", SpeeColor.lime, SpeeColor.limeInk)
+            marker = .filled; markerColor = SpeeColor.lime
+            label = "Checked by Bee: said it"; labelColor = bee
         case .notYet:
-            words = "Checked by Bee"
-            short = "by Bee"
-            color = onPaper ? SpeeColor.beeOnLight : SpeeColor.bee
-            dot = .filled
-            verdict = ("Not yet", SpeeColor.coral, SpeeColor.coralInk)
+            marker = .filled; markerColor = SpeeColor.coral
+            label = "Checked by Bee: try again"; labelColor = bee
         }
     }
 }

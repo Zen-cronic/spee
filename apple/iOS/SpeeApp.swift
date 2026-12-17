@@ -19,7 +19,17 @@ enum Tab: String, CaseIterable, Identifiable {
 }
 
 struct RootView: View {
-    @State private var tab: Tab = .today
+    @State private var tab: Tab = {
+        #if DEBUG
+        // Starts on another tab, for screenshots: -SpeeTab history|settings
+        switch UserDefaults.standard.string(forKey: "SpeeTab") {
+        case "history": return .history
+        case "settings": return .settings
+        default: break
+        }
+        #endif
+        return .today
+    }()
 
     var body: some View {
         ZStack {

@@ -17,7 +17,7 @@ struct TrackTag: View {
     }
 }
 
-/// A line's status in words, with its dot and, once Bee has checked it, the verdict pill.
+/// A line's status: one marker and one label, from the one status field.
 struct StatusLine: View {
     let status: TodayItem.Status
     var onPaper = false
@@ -25,25 +25,25 @@ struct StatusLine: View {
 
     var body: some View {
         let look = StatusLook(status, onPaper: onPaper)
-        HStack(spacing: 8) {
-            switch look.dot {
-            case .none: EmptyView()
-            case .ring: Circle().strokeBorder(onPaper ? SpeeColor.beeOnLight : SpeeColor.bee, lineWidth: 2).frame(width: 10, height: 10)
-            case .filled: Circle().fill(look.color).frame(width: 10, height: 10)
-            }
-            Text(look.words)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            marker(look)
+                .frame(width: 10, height: 10)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            Text(look.label)
                 .font(SpeeFont.text(size, relativeTo: .subheadline))
-                .foregroundStyle(look.color)
-            if let v = look.verdict {
-                Text(v.text)
-                    .font(SpeeFont.text(size, bold: true, relativeTo: .subheadline))
-                    .foregroundStyle(v.ink)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(v.fill))
-            }
+                .foregroundStyle(look.labelColor)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func marker(_ look: StatusLook) -> some View {
+        switch look.marker {
+        case .ring: Circle().strokeBorder(look.markerColor, lineWidth: 2)
+        case .filled:
+            Circle().fill(look.markerColor)
+                .overlay(Circle().strokeBorder(onPaper ? SpeeColor.ink.opacity(0.5) : .clear, lineWidth: 1))
+        }
     }
 }
 

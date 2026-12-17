@@ -71,13 +71,9 @@ public enum SpeeTypeSize {
     public static let watchLabel: CGFloat = 13
 }
 
-/// The font options on the font sheet. `picked` is nil until the pick.
-public struct SpeeFontFace: Sendable { public let display: String; public let text: String; public let textBold: String }
-public enum SpeeFontOptions {
-    public static let picked: String? = nil
-    public static let files: [String: SpeeFontFace] = [
-        "a": SpeeFontFace(display: "RadioCanadaBig-Bold.ttf", text: "InclusiveSans-Regular.ttf", textBold: "InclusiveSans-Bold.ttf"),
-        "b": SpeeFontFace(display: "Anybody-ExpandedExtraBold.ttf", text: "Lexend-Regular.ttf", textBold: "Lexend-SemiBold.ttf"),
-        "c": SpeeFontFace(display: "BigShouldersDisplay-ExtraBold.ttf", text: "AtkinsonHyperlegibleNext-Regular.ttf", textBold: "AtkinsonHyperlegibleNext-Bold.ttf"),
-    ]
+/// The picked font files, bundled from apple/Fonts.
+public enum SpeeFontFiles {
+    public static let display = "RadioCanadaBig-Bold.ttf"
+    public static let text = "InclusiveSans-Regular.ttf"
+    public static let textBold = "InclusiveSans-Bold.ttf"
 }

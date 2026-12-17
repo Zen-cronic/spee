@@ -33,50 +33,31 @@ struct WatchTodayView: View {
 
     var body: some View {
         List {
+            Text("Today")
+                .font(SpeeFont.display(22, relativeTo: .headline))
+                .foregroundStyle(SpeeColor.text)
+                .accessibilityAddTraits(.isHeader)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 2, trailing: 4))
             ForEach(items) { item in
                 NavigationLink(value: item) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        TrackTag(track: item.track, size: SpeeTypeSize.watchLabel)
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(item.line)
                             .font(SpeeFont.text(SpeeTypeSize.watchBody, bold: true, relativeTo: .body))
                             .foregroundStyle(SpeeColor.text)
                             .lineLimit(3)
-                        WatchStatus(status: item.status)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            TrackTag(track: item.track, size: 11)
+                            StatusLine(status: item.status, size: SpeeTypeSize.watchLabel)
+                        }
                     }
                     .padding(.vertical, 6)
                 }
                 .listRowBackground(RoundedRectangle(cornerRadius: SpeeRadius.inner).fill(SpeeColor.surface))
             }
         }
-        .navigationTitle("Today")
         .navigationDestination(for: TodayItem.self) { WatchLineView(item: $0) }
         .containerBackground(SpeeColor.bg, for: .navigation)
-    }
-}
-
-/// The status in a few words for the wrist, from the same status field as the iPhone.
-struct WatchStatus: View {
-    let status: TodayItem.Status
-
-    var body: some View {
-        let look = StatusLook(status)
-        HStack(spacing: 6) {
-            if let v = look.verdict {
-                Text(v.text)
-                    .font(SpeeFont.text(SpeeTypeSize.watchLabel, bold: true, relativeTo: .footnote))
-                    .foregroundStyle(v.ink)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(v.fill))
-                Text(look.short)
-                    .font(SpeeFont.text(SpeeTypeSize.watchLabel, relativeTo: .footnote))
-                    .foregroundStyle(look.color)
-            } else {
-                Text(look.short)
-                    .font(SpeeFont.text(SpeeTypeSize.watchLabel, relativeTo: .footnote))
-                    .foregroundStyle(SpeeColor.dim)
-            }
-        }
     }
 }
 
@@ -88,12 +69,7 @@ struct WatchLineView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    TrackTag(track: item.track, onPaper: true, size: SpeeTypeSize.watchLabel)
-                    Text(item.track.name)
-                        .font(SpeeFont.text(SpeeTypeSize.watchLabel, bold: true, relativeTo: .footnote))
-                        .foregroundStyle(SpeeColor.inkDim)
-                }
+                TrackTag(track: item.track, onPaper: true, size: SpeeTypeSize.watchLabel)
                 Text(item.line)
                     .font(SpeeFont.display(SpeeTypeSize.watchLine, relativeTo: .title3))
                     .foregroundStyle(SpeeColor.ink)
@@ -118,7 +94,7 @@ struct WatchLineView: View {
                 }
             )
             .clipShape(RoundedRectangle(cornerRadius: SpeeRadius.inner))
-            WatchStatus(status: item.status)
+            StatusLine(status: item.status, size: SpeeTypeSize.watchLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 6)
         }

@@ -5,21 +5,17 @@ struct HistoryView: View {
     struct Cue: Identifiable { let id = UUID(); let time: String; let track: TodayItem.Track; let text: String }
     let cues: [Cue] = [
         Cue(time: "11:40 am", track: .en, text: "Slow down. One point at a time."),
-        Cue(time: "10:05 am", track: .en, text: "Drop the \"like\" and pause instead."),
-        Cue(time: "8:30 am", track: .fr, text: "Stay in French. Say \"je ne sais pas\"."),
+        Cue(time: "10:05 am", track: .en, text: "Drop the “like” and pause instead."),
+        Cue(time: "8:30 am", track: .fr, text: "Stay in French. Say « je ne sais pas »."),
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Cue history")
-                    .font(SpeeFont.display(SpeeTypeSize.title, relativeTo: .largeTitle))
-                    .foregroundStyle(SpeeColor.text)
-                    .padding(.top, 12)
-                Text("The cues Spee sent to your Watch today. Each one is the exact text that buzzed.")
+                Text("Today's cues, word for word as they buzzed on your Watch.")
                     .font(SpeeFont.text(SpeeTypeSize.body))
                     .foregroundStyle(SpeeColor.dim)
-                    .padding(.top, 6)
+                    .padding(.top, 10)
                 VStack(spacing: 0) {
                     ForEach(Array(cues.enumerated()), id: \.element.id) { i, c in
                         if i > 0 { Rectangle().fill(SpeeColor.line).frame(height: 1) }
@@ -36,7 +32,7 @@ struct HistoryView: View {
                 }
                 .padding(.horizontal, SpeeSpace.l)
                 .background(RoundedRectangle(cornerRadius: SpeeRadius.card).fill(SpeeColor.surface))
-                .padding(.top, 16)
+                .padding(.top, 14)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 40)
@@ -54,26 +50,39 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Settings")
-                    .font(SpeeFont.display(SpeeTypeSize.title, relativeTo: .largeTitle))
-                    .foregroundStyle(SpeeColor.text)
-                    .padding(.top, 12)
                 VStack(spacing: 0) {
                     row("Live coaching", "Spee sends nothing to your Watch while this is off.", $live)
-                    Rectangle().fill(SpeeColor.line).frame(height: 1)
-                    row("English cues", "Cues while you speak English at work.", $english)
-                    Rectangle().fill(SpeeColor.line).frame(height: 1)
-                    row("French cues", "Cues while you speak French.", $french)
                 }
                 .padding(.horizontal, SpeeSpace.l)
                 .background(RoundedRectangle(cornerRadius: SpeeRadius.card).fill(SpeeColor.surface))
-                .padding(.top, 16)
+                .padding(.top, 14)
+
+                Text("Cues by language")
+                    .font(SpeeFont.text(SpeeTypeSize.label, bold: true))
+                    .foregroundStyle(SpeeColor.dim)
+                    .padding(.top, 22)
+                    .padding(.bottom, 8)
+                VStack(spacing: 0) {
+                    row("English cues", "While you speak English at work.", $english)
+                    Rectangle().fill(SpeeColor.line).frame(height: 1)
+                    row("French cues", "While you speak French.", $french)
+                }
+                .padding(.horizontal, SpeeSpace.l)
+                .background(RoundedRectangle(cornerRadius: SpeeRadius.card).fill(SpeeColor.surface))
+                .disabled(!live)
+                .opacity(live ? 1 : 0.5)
+                if !live {
+                    Text("Turn on live coaching to get these cues.")
+                        .font(SpeeFont.text(SpeeTypeSize.label))
+                        .foregroundStyle(SpeeColor.dim)
+                        .padding(.top, 8)
+                }
 
                 Button(pausedUntil == nil ? "Pause cues for 1 hour" : "Resume cues now") {
                     pausedUntil = pausedUntil == nil ? Date().addingTimeInterval(3600) : nil
                 }
                 .buttonStyle(PillButtonStyle())
-                .padding(.top, 14)
+                .padding(.top, 16)
                 if let until = pausedUntil {
                     Text("Cues are paused until \(until.formatted(date: .omitted, time: .shortened)).")
                         .font(SpeeFont.text(SpeeTypeSize.label))
@@ -90,7 +99,7 @@ struct SettingsView: View {
                     .foregroundStyle(SpeeColor.text)
                     .padding(.top, 6)
                 Button("Sign out") {}
-                    .buttonStyle(PillButtonStyle(fill: .clear, ink: SpeeColor.dim))
+                    .buttonStyle(PillButtonStyle(fill: .clear, ink: SpeeColor.text))
                     .overlay(Capsule().strokeBorder(SpeeColor.line, lineWidth: 2))
                     .padding(.top, 10)
                 Text("Signing out stops every cue on your iPhone and Watch.")

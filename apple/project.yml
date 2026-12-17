@@ -24,6 +24,8 @@ targets:
     sources:
       - path: iOS
       - path: Shared
+      - path: Fonts
+        buildPhase: resources
     dependencies:
       - target: SpeeWatch
     settings:
@@ -40,6 +42,8 @@ targets:
     sources:
       - path: Watch
       - path: Shared
+      - path: Fonts
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kaungzinhein.spee.watchkitapp

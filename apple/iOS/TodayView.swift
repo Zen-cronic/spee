@@ -15,19 +15,15 @@ struct TodayView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Today")
-                    .font(SpeeFont.display(SpeeTypeSize.title, relativeTo: .largeTitle))
-                    .foregroundStyle(SpeeColor.text)
-                    .padding(.top, 12)
-                Text("Say these lines out loud in your day, with Bee on. Bee checks each one on its next sync.")
+                Text("Say these out loud with Bee on. Bee checks each one on its next sync.")
                     .font(SpeeFont.text(SpeeTypeSize.body))
                     .foregroundStyle(SpeeColor.dim)
-                    .padding(.top, 6)
+                    .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let item = current {
                     LineCard(item: item) { speaker.say(item) }
-                        .padding(.top, 16)
+                        .padding(.top, 14)
                 }
 
                 Text("Your other lines today")
@@ -61,7 +57,7 @@ struct LineCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 TrackTag(track: item.track, onPaper: true)
-                Text("Next line to say, in \(item.track.name)")
+                Text("Next line to say")
                     .font(SpeeFont.text(SpeeTypeSize.label, bold: true, relativeTo: .subheadline))
                     .foregroundStyle(SpeeColor.inkDim)
             }

@@ -14,6 +14,14 @@ Each colour has one meaning and is never decoration.
 | amber | #e9c46a | A lost connection, always with the words |
 | paper | #f6eedd | The card with the one line to say |
 
+Lime is Spee's action colour on every surface, and it is never the only accent: coral, Bee blue and amber each carry one meaning beside it.
+
+A line's status shows the same way everywhere, on iPhone rows, the cream card and the Watch: one marker and one label from the one status field.
+- A grey ring: "Not said yet"
+- A Bee-blue ring: "Said, waiting for Bee's check"
+- A lime dot: "Checked by Bee: said it" (the words in Bee blue)
+- A coral dot: "Checked by Bee: try again" (the words in Bee blue)
+
 ## Tokens
 
 `design/tokens.json` is the only source. The Swift file is generated from it:
@@ -27,17 +35,9 @@ Never type a hex value into Swift. Add or change it in `tokens.json` and regener
 
 ## Fonts
 
-Every view takes its type from `SpeeFont` (`apple/Shared/SpeeFont.swift`): `display` for headings and the line to say, `text` for everything else. Three open-licence pairs are on the font sheet. Until one is picked (`font.picked` in `tokens.json`), the app uses the platform face as a placeholder.
+Picked on 2026-12-17 from a sheet of three open-licence pairs: **Radio Canada Big** (Bold) for headings, the line to say and the wordmark, and **Inclusive Sans** (Regular and Bold) for all other text. The pick was made knowing Inclusive Sans draws a slashed zero ("10 am"). The same pair will replace Inter on the web phone page and the TV.
 
-To render an option in the simulator without bundling it:
-
-```bash
-./design/fetch-font-candidates.sh   # downloads into apple/FontCandidates (ignored by git)
-SIMCTL_CHILD_SPEE_FONT_OPTION=a SIMCTL_CHILD_SPEE_FONT_DIR="$PWD/apple/FontCandidates" \
-  xcrun simctl launch <simulator id> com.kaungzinhein.spee
-```
-
-After the pick, copy only that option's files into `apple/Shared/Fonts`, add them to both targets as resources, and set `font.picked`.
+Every view takes its type from `SpeeFont` (`apple/Shared/SpeeFont.swift`): `display` for headings, `text` for everything else. The font files and their SIL Open Font License 1.1 texts are in `apple/Fonts` and are bundled in both apps. Never set a font family in a view directly.
 
 ## Project
 
