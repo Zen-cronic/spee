@@ -489,6 +489,12 @@ export class LiveEngine {
     return b;
   }
 
+  /** Live coaching is on right now (an expired mode is turned off first, with its live.mode). */
+  coachingOn(): boolean {
+    this.checkExpiry();
+    return this.policy.mode(this.now()).enabled;
+  }
+
   state(): LiveState {
     this.checkExpiry();
     const now = this.now();

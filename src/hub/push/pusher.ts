@@ -30,12 +30,17 @@ export interface PushOptions {
   prefs: CuePrefsBook;
   clock: () => number;
   log: (event: string, data?: Record<string, unknown>) => void;
+  liveOn?: () => boolean; // live coaching is on right now (default: on; the hub passes the live plugin's)
 }
 
 export class CuePusher {
   private active = 0;
   private waiting: (() => void)[] = [];
   constructor(private o: PushOptions) {}
+
+  private liveOn(): boolean {
+    return this.o.liveOn ? this.o.liveOn() : true;
+  }
 
   describe(): string {
     return this.o.sender ? `on (${this.o.devices.all().length} device(s))` : "off";
@@ -64,13 +69,14 @@ export class CuePusher {
     if (!sender || targets.length === 0) return;
     if (prefs.paused(this.o.clock())) return void this.o.log("push.held", { cueId: n.id, track, why: "paused" });
     if (!prefs.prefs.tracks[track]) return void this.o.log("push.held", { cueId: n.id, track, why: "track-off" });
+    if (!this.liveOn()) return void this.o.log("push.held", { cueId: n.id, track, why: "live-off" });
     const payload = { aps: { alert: { body: maskOut(pushText(n.text), "screen") }, sound: "default" }, track, cueId: n.id };
     const expirationS = Math.floor(Date.now() / 1000) + CUE_PUSH_TTL_S;
     await Promise.all(
       targets.map(async (d) => {
-        // Asked again just before each request: the device may be gone, or cues paused or switched
-        // off, while this send waited for a slot or for Apple's first answer.
-        const wanted = () => devices.isCurrent(d.id, d.rev) && prefs.allows(track, this.o.clock());
+        // Asked again just before each request: the device may be gone, cues paused or switched off,
+        // or live coaching turned off, while this send waited for a slot or for Apple's first answer.
+        const wanted = () => devices.isCurrent(d.id, d.rev) && prefs.allows(track, this.o.clock()) && this.liveOn();
         const out = await this.slot(async (): Promise<ApnsResult> => {
           if (!wanted()) return { status: 0, reason: "not_wanted" };
           try {

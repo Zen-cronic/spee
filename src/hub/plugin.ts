@@ -54,6 +54,7 @@ export interface HubPlugin {
   route?(req: IncomingMessage, res: ServerResponse, url: URL, ctx: PluginCtx): Promise<boolean>;
   onApp?(room: Room, msg: AppMsg, from: PeerInfo, ctx: PluginCtx): IntentResult | undefined;
   describe?(): Omit<PluginInfo, "name" | "prefixes">;
+  liveOn?(): boolean; // the live plugin: live coaching is on right now (cue pushes check it at send time)
   stop?(): void;
 }
 

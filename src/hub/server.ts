@@ -171,7 +171,8 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   };
   const apns = apnsConfigFromEnv();
   const sender = "config" in apns ? new ApnsSender(apns.config) : null;
-  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: hub.clock, log });
+  // Live coaching is asked again at send time: turned off while a cue's Bee to-do was pending, nothing goes out.
+  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: hub.clock, log, liveOn: () => plugins.some((pl) => pl.liveOn?.() === true) });
   log("push.sender", sender ? { on: true, server: sender.url.startsWith("https://api.") ? sender.url : "APNS_URL", devices: devices.all().length } : { on: false, why: "off" in apns ? apns.off : "" });
   const publicBaseUrl = ((opts.publicBaseUrl === undefined ? process.env.PUBLIC_BASE_URL : opts.publicBaseUrl) ?? "").trim().replace(/\/+$/, "") || null;
   const extraLanHosts = opts.extraLanHosts ?? [];
