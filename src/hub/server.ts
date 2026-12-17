@@ -42,7 +42,7 @@ import { loadPrereg } from "./stats.js";
 import { LessonsBook } from "../lessons/hub.js";
 import { localDate } from "../real/deck.js";
 import { apnsConfigFromEnv, ApnsSender } from "./push/apns.js";
-import { CuePrefsBook, DeviceBook, parseDeviceBody, parsePauseBody, parseTracksBody } from "./push/devices.js";
+import { CuePrefsBook, DeviceBook, DeviceLimitError, parseDeviceBody, parsePauseBody, parseTracksBody } from "./push/devices.js";
 import { CuePusher } from "./push/pusher.js";
 import { watchToday } from "./push/today.js";
 
@@ -157,8 +157,13 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   const lessons = new LessonsBook({ stateDir: setup.stateDir ?? null, demo: !!setup.demo, tz: hub.tz, clock: hub.clock, log });
   // Spee Watch and iPhone (src/hub/push/): registered devices, the cue switches, and the APNs sender
   // (off unless APNS_KEY_ID, APNS_TEAM_ID and APNS_KEY_FILE are set). Every decided live cue is pushed.
-  const devices = new DeviceBook(setup.stateDir ?? null);
-  const cuePrefs = new CuePrefsBook(setup.stateDir ?? null);
+  const devices = new DeviceBook(setup.stateDir ?? null, { log });
+  const cuePrefs = new CuePrefsBook(setup.stateDir ?? null, { log });
+  // A state write that failed changed nothing (devices.ts); the answer says so without the fs error.
+  const saveFailed = (res: ServerResponse, err: unknown, what: string) => {
+    log("push.save-failed", { what, error: (err as NodeJS.ErrnoException)?.code ?? "write_failed" });
+    return fail(res, 500, "save_failed", `could not save the ${what}; nothing changed`);
+  };
   const apns = apnsConfigFromEnv();
   const sender = "config" in apns ? new ApnsSender(apns.config) : null;
   const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: hub.clock, log });
@@ -464,7 +469,11 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       } catch {
         return fail(res, 404, "unknown_device", "no such device");
       }
-      if (!devices.remove(id)) return fail(res, 404, "unknown_device", "no such device");
+      try {
+        if (!devices.remove(id)) return fail(res, 404, "unknown_device", "no such device");
+      } catch (err) {
+        return saveFailed(res, err, "device list");
+      }
       log("push.device-removed", { device: id, by: "http" });
       return send(res, 200, { id, removed: true });
     }
@@ -599,7 +608,13 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       case "POST /api/devices": {
         const d = parseDeviceBody(await bodyValue(req));
         if ("error" in d) return fail(res, 400, "bad_request", d.error);
-        const r = devices.add(d.platform, d.token);
+        let r: ReturnType<typeof devices.add>;
+        try {
+          r = devices.add(d.platform, d.token);
+        } catch (err) {
+          if (err instanceof DeviceLimitError) return fail(res, 409, "device_limit", err.message);
+          return saveFailed(res, err, "device list");
+        }
         if (r.created) log("push.device-added", { device: r.device.id, platform: r.device.platform });
         return send(res, r.created ? 201 : 200, r.device);
       }
@@ -610,14 +625,24 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       case "POST /api/cues/pause": {
         const b = parsePauseBody(await bodyValue(req));
         if ("error" in b) return fail(res, 400, "bad_request", b.error);
-        const until = cuePrefs.pause(b.minutes, hub.clock());
+        let until: number | null;
+        try {
+          until = cuePrefs.pause(b.minutes, hub.clock());
+        } catch (err) {
+          return saveFailed(res, err, "cue switches");
+        }
         log("push.pause", { minutes: b.minutes });
         return send(res, 200, { pausedUntil: until == null ? null : new Date(until).toISOString() });
       }
       case "POST /api/cues/tracks": {
         const b = parseTracksBody(await bodyValue(req));
         if ("error" in b) return fail(res, 400, "bad_request", b.error);
-        const t = cuePrefs.setTracks(b);
+        let t: ReturnType<typeof cuePrefs.setTracks>;
+        try {
+          t = cuePrefs.setTracks(b);
+        } catch (err) {
+          return saveFailed(res, err, "cue switches");
+        }
         log("push.tracks", t);
         return send(res, 200, t);
       }

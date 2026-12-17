@@ -3,8 +3,9 @@
 // <stateDir>/live/cue-prefs.json (git-ignored, owner-only); memory only without a state dir.
 // A device token is only ever read here and by the push sender: no answer or log carries it.
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
-import { readJsonSafe, writeJsonAtomic } from "../atomic.js";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
+import { removeCopies, writeJsonAtomic } from "../atomic.js";
 
 export const DEVICES_FILE = join("live", "devices.json");
 export const CUE_PREFS_FILE = join("live", "cue-prefs.json");
@@ -18,6 +19,7 @@ export interface Device {
   platform: Platform;
   token: string; // lower-case hex
   addedAt: string;
+  rev: number; // bumped each time the same token registers again
 }
 
 /** What a device looks like in any answer: never the token. */
@@ -38,12 +40,62 @@ export function parseDeviceBody(b: unknown): { platform: Platform; token: string
   return { platform: o.platform as Platform, token: o.token.toLowerCase() };
 }
 
+// A store file is read without the generic backup recovery (atomic.ts): a backup could bring back a
+// device the wearer removed, or a switch they turned off. A file that cannot be read is removed and
+// the defaults are used (no device registered: nothing is pushed until an app registers again), so
+// recovery always fails closed. Leftover backup copies from older versions are removed on start.
+function readStore(path: string, log: (event: string, data?: Record<string, unknown>) => void): Record<string, unknown> {
+  try {
+    removeCopies(path);
+  } catch {
+    /* best effort */
+  }
+  if (!existsSync(path)) return {};
+  try {
+    const v = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+    throw new Error("not an object");
+  } catch {
+    log("push.store-unreadable", { file: basename(path), using: "defaults" });
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      /* the next successful write replaces it */
+    }
+    return {};
+  }
+}
+
+export type StoreWrite = (path: string, data: unknown) => void;
+const noLog = () => undefined;
+
+export interface StoreOptions {
+  write?: StoreWrite; // tests: a write that fails
+  log?: (event: string, data?: Record<string, unknown>) => void;
+}
+
+/** The most devices kept. Registering one more answers 409 device_limit. */
+export const MAX_DEVICES = 20;
+
+export class DeviceLimitError extends Error {
+  constructor() {
+    super(`at most ${MAX_DEVICES} devices can be registered; remove one first`);
+  }
+}
+
+// Every change is made on a copy and takes effect only once it is saved: a failed write leaves the
+// devices exactly as they were, so a retry saves again and survives a restart.
 export class DeviceBook {
   private list: Device[];
-  constructor(private stateDir: string | null) {
-    const f = stateDir ? readJsonSafe<{ devices?: unknown }>(join(stateDir, DEVICES_FILE), () => ({}), () => {}) : {};
+  private write: StoreWrite;
+  constructor(private stateDir: string | null, o: StoreOptions = {}) {
+    this.write = o.write ?? ((path, data) => writeJsonAtomic(path, data));
+    const f = stateDir ? readStore(join(stateDir, DEVICES_FILE), o.log ?? noLog) : {};
     const raw = Array.isArray(f.devices) ? f.devices : [];
-    this.list = raw.filter((d): d is Device => !!d && typeof d.id === "string" && (PLATFORMS as readonly string[]).includes(d.platform) && typeof d.token === "string" && TOKEN.test(d.token));
+    this.list = raw
+      .filter((d): d is Device => !!d && typeof d.id === "string" && (PLATFORMS as readonly string[]).includes(d.platform) && typeof d.token === "string" && TOKEN.test(d.token))
+      .map((d) => ({ ...d, rev: typeof d.rev === "number" && Number.isInteger(d.rev) ? d.rev : 0 }))
+      .slice(0, MAX_DEVICES);
   }
 
   views(): DeviceView[] {
@@ -54,29 +106,39 @@ export class DeviceBook {
     return this.list;
   }
 
-  /** Registers a device. The same token again is the same device (its platform is updated). */
+  /** True while this registration (same id, same revision) is still the current one. */
+  isCurrent(id: string, rev: number): boolean {
+    return this.list.some((d) => d.id === id && d.rev === rev);
+  }
+
+  /**
+   * Registers a device. The same token again is the same device, as a new revision (its platform
+   * updated), so an APNs answer to a push sent before it registered again cannot remove it. Throws
+   * DeviceLimitError at MAX_DEVICES, and the write's error when saving fails (nothing changes).
+   */
   add(platform: Platform, token: string): { device: DeviceView; created: boolean } {
     const old = this.list.find((d) => d.token === token);
     if (old) {
-      if (old.platform !== platform) (old.platform = platform), this.save();
-      return { device: { id: old.id, platform: old.platform }, created: false };
+      this.commit(this.list.map((d) => (d === old ? { ...d, platform, rev: d.rev + 1 } : d)));
+      return { device: { id: old.id, platform }, created: false };
     }
-    const d: Device = { id: `dev_${randomBytes(9).toString("base64url")}`, platform, token, addedAt: new Date().toISOString() };
-    this.list.push(d);
-    this.save();
+    if (this.list.length >= MAX_DEVICES) throw new DeviceLimitError();
+    const d: Device = { id: `dev_${randomBytes(9).toString("base64url")}`, platform, token, addedAt: new Date().toISOString(), rev: 0 };
+    this.commit([...this.list, d]);
     return { device: { id: d.id, platform }, created: true };
   }
 
-  remove(id: string): boolean {
-    const n = this.list.length;
-    this.list = this.list.filter((d) => d.id !== id);
-    if (this.list.length === n) return false;
-    this.save();
+  /** Removes a device; with `rev`, only that revision of it (an APNs answer to an older push changes nothing). */
+  remove(id: string, rev?: number): boolean {
+    const next = this.list.filter((d) => !(d.id === id && (rev === undefined || d.rev === rev)));
+    if (next.length === this.list.length) return false;
+    this.commit(next);
     return true;
   }
 
-  private save() {
-    if (this.stateDir) writeJsonAtomic(join(this.stateDir, DEVICES_FILE), { devices: this.list });
+  private commit(next: Device[]) {
+    if (this.stateDir) this.write(join(this.stateDir, DEVICES_FILE), { devices: next });
+    this.list = next;
   }
 }
 
@@ -87,8 +149,10 @@ export interface CuePrefs {
 
 export class CuePrefsBook {
   prefs: CuePrefs;
-  constructor(private stateDir: string | null) {
-    const f = stateDir ? readJsonSafe<Partial<CuePrefs>>(join(stateDir, CUE_PREFS_FILE), () => ({}), () => {}) : {};
+  private write: StoreWrite;
+  constructor(private stateDir: string | null, o: StoreOptions = {}) {
+    this.write = o.write ?? ((path, data) => writeJsonAtomic(path, data));
+    const f = stateDir ? readStore(join(stateDir, CUE_PREFS_FILE), o.log ?? noLog) : {};
     const t = (f.tracks ?? {}) as Partial<Record<Track, unknown>>;
     this.prefs = {
       pausedUntil: typeof f.pausedUntil === "number" && Number.isFinite(f.pausedUntil) ? f.pausedUntil : null,
@@ -100,22 +164,27 @@ export class CuePrefsBook {
     return this.prefs.pausedUntil != null && now < this.prefs.pausedUntil;
   }
 
-  /** Pauses pushes for `minutes` from `now`; 0 resumes. */
+  /** True when a cue of this track may be pushed now (not paused, track on). */
+  allows(track: Track, now: number): boolean {
+    return !this.paused(now) && this.prefs.tracks[track];
+  }
+
+  /** Pauses pushes for `minutes` from `now`; 0 resumes. Throws when saving fails (nothing changes). */
   pause(minutes: number, now: number): number | null {
-    this.prefs.pausedUntil = minutes > 0 ? now + minutes * 60_000 : null;
-    this.save();
-    return this.prefs.pausedUntil;
+    const pausedUntil = minutes > 0 ? now + minutes * 60_000 : null;
+    this.commit({ ...this.prefs, pausedUntil });
+    return pausedUntil;
   }
 
   setTracks(patch: Partial<Record<Track, boolean>>): Record<Track, boolean> {
-    if (typeof patch.en === "boolean") this.prefs.tracks.en = patch.en;
-    if (typeof patch.fr === "boolean") this.prefs.tracks.fr = patch.fr;
-    this.save();
-    return { ...this.prefs.tracks };
+    const tracks = { en: typeof patch.en === "boolean" ? patch.en : this.prefs.tracks.en, fr: typeof patch.fr === "boolean" ? patch.fr : this.prefs.tracks.fr };
+    this.commit({ ...this.prefs, tracks });
+    return { ...tracks };
   }
 
-  private save() {
-    if (this.stateDir) writeJsonAtomic(join(this.stateDir, CUE_PREFS_FILE), this.prefs);
+  private commit(next: CuePrefs) {
+    if (this.stateDir) this.write(join(this.stateDir, CUE_PREFS_FILE), next);
+    this.prefs = next;
   }
 }
 
