@@ -115,7 +115,12 @@ async function bodyValue(req: IncomingMessage): Promise<unknown> {
   }
   const s = Buffer.concat(parts).toString("utf8");
   if (!s.trim()) return undefined;
-  return JSON.parse(s) as unknown;
+  try {
+    return JSON.parse(s) as unknown;
+  } catch {
+    // A fixed message: the parser's own quotes the body near the error (a device token, a line said).
+    throw new Error("the body is not valid JSON");
+  }
 }
 
 const SOURCES = new Set<ProvisionalSource>(["phone", "alexa", "mcp", "typed"]);
