@@ -135,6 +135,15 @@ Notes on how the rules are computed:
   - Live mode uses `BeeTodoWrist`.
   - `COACH_WRIST=replay` is a live dry run that never creates a to-do. Live mode with `--no-bee` also uses the replay channel.
 
+## Cue pushes to the Spee Watch and iPhone apps
+
+Bee rewrites a to-do's text and buzzes the Watch only while it is recording and the iPhone is locked. So the hub also pushes each cue straight to the Spee apps on the Apple Watch and the iPhone, word for word, through Apple's push service (`src/hub/push/`). The routes are in `docs/CONTRACT.md`, "Spee Watch and iPhone".
+
+- **Every decided cue, nothing more.** Each `nudge.sent`, English or French, goes to every registered device as one alert whose body is the cue text. A skipped cue sends nothing, and with live coaching off the engine decides none.
+- **The wearer's switches.** `POST /api/cues/pause {minutes}` holds pushes back (0 resumes), and `POST /api/cues/tracks {en?, fr?}` turns English or French cues off. The cue is still decided and published, and the Bee to-do still goes out; only the push waits.
+- **Only the cue.** The push body is the cue text (masked like any screen), its track and the cue id. The device token never leaves `<stateDir>/live/devices.json`.
+- **Off without a key.** Pushes need `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_KEY_FILE` (see "Environment"). The tests run against a local fake APNs server and a key they make themselves.
+
 ## End of a conversation and the recap
 
 **Evidence.** A text-stripped `bee stream --types all` capture on 2026-10-16 showed:
@@ -392,6 +401,10 @@ These write to your Bee account: **one goal fact** and **one or two to-dos** (cu
 | `COACH_CUES` | unset (off) | `1` = `POST /api/coach/cue` sends a wrist cue in live mode (the demo hub always answers, on the replay wrist) |
 | `COACH_STATS_UNTIL` | unset (live numbers) | an ISO time with a zone (`2026-10-22T09:39:00-04:00`) = freeze the measurement there: stats, transfer, instrument, settings and "how am I doing?" count only conversations that started by then and drills made by then, and carry `asOf`; drills, live coaching and the deck stay live (see "Finished conversations feed the stats") |
 | `BEE_BIN`, `BEE_TZ`, `BEE_WEARER_PERSON_ID` | | as for the hub (`CONTRACT.md` "Live mode") |
+| `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_FILE` | unset (cue pushes off) | the APNs auth key's id, the Apple team id and the path to the `.p8` key file; all three turn cue pushes on |
+| `APNS_ENV` | production | `development` = Apple's development push server (apps run from Xcode) |
+| `APNS_URL` | unset | another push server (tests point it at a local fake) |
+| `APNS_TOPIC_IOS`, `APNS_TOPIC_WATCH` | `com.kaungzinhein.spee`, `com.kaungzinhein.spee.watchkitapp` | the iPhone and Watch app bundle ids |
 
 ## Known limits
 

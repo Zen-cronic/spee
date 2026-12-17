@@ -40,7 +40,7 @@ const check = (ok: unknown, what: string) => {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const TOKENS = { pair: randomBytes(18).toString("base64url"), mcp: randomBytes(18).toString("base64url") };
-const hubEnv = { ...process.env, PAIR_TOKEN: TOKENS.pair, MCP_TOKEN: TOKENS.mcp, PUBLIC_BASE_URL: "", ALEXA_VERIFY_SIGNATURE: "", HUB_TRUST_LAN: "", HUB_ALLOWED_ORIGINS: "", COACH_STATS_UNTIL: "" };
+const hubEnv = { ...process.env, PAIR_TOKEN: TOKENS.pair, MCP_TOKEN: TOKENS.mcp, PUBLIC_BASE_URL: "", ALEXA_VERIFY_SIGNATURE: "", HUB_TRUST_LAN: "", HUB_ALLOWED_ORIGINS: "", COACH_STATS_UNTIL: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_KEY_FILE: "", APNS_URL: "" }; // the push sender stays off: a check never reaches Apple
 // Every spawned hub is killed when this script exits, whether the checks passed, failed or threw.
 const spawned: ChildProcess[] = [];
 process.on("exit", () => spawned.forEach((c) => c.exitCode === null && c.kill("SIGKILL")));
@@ -509,6 +509,35 @@ fxSse.sseAbort.abort();
 fxTv.ws.close();
 fxPhone.ws.close();
 fxHub.child.kill("SIGTERM");
+
+console.log("\nWatch and iPhone: devices, cue switches, Today");
+{
+  const token = randomBytes(32).toString("hex");
+  const added = await post("/api/devices", { platform: "watchos", token }, "devices_add");
+  check(added.status === 201 && typeof added.body.id === "string" && added.body.platform === "watchos" && !JSON.stringify(added.body).includes(token), "POST /api/devices -> 201 {id, platform}, never the token");
+  const again = await post("/api/devices", { platform: "watchos", token });
+  check(again.status === 200 && again.body.id === added.body.id, "the same token again is the same device (200)");
+  check((await post("/api/devices", { platform: "android", token })).status === 400, "an unknown platform -> 400 bad_request");
+  const list = await get("/api/devices", "devices_list");
+  check(list.status === 200 && list.body.devices.some((d: any) => d.id === added.body.id && d.platform === "watchos" && Object.keys(d).length === 2) && !JSON.stringify(list.body).includes(token), "GET /api/devices -> {devices: [{id, platform}]}, no token");
+  const del = await raw(`/api/devices/${encodeURIComponent(added.body.id)}`, { method: "DELETE" });
+  check(del.status === 200 && !(await get("/api/devices")).body.devices.some((x: any) => x.id === added.body.id), "DELETE /api/devices/<id> -> 200, and it leaves the list");
+  check((await raw(`/api/devices/${encodeURIComponent(added.body.id)}`, { method: "DELETE" })).status === 404, "DELETE an unknown device -> 404 unknown_device");
+  const pause = await post("/api/cues/pause", { minutes: 60 }, "cues_pause");
+  check(pause.status === 200 && typeof pause.body.pausedUntil === "string", "POST /api/cues/pause {minutes: 60} -> {pausedUntil}");
+  const resume = await post("/api/cues/pause", { minutes: 0 });
+  check(resume.status === 200 && resume.body.pausedUntil === null, "POST /api/cues/pause {minutes: 0} resumes -> {pausedUntil: null}");
+  check((await post("/api/cues/pause", { minutes: "60" })).status === 400, "minutes as a string -> 400");
+  const tracks = await post("/api/cues/tracks", { fr: false }, "cues_tracks");
+  check(tracks.status === 200 && tracks.body.en === true && tracks.body.fr === false, "POST /api/cues/tracks {fr: false} -> {en: true, fr: false} (a missing key keeps its value)");
+  await post("/api/cues/tracks", { fr: true });
+  const cues = await get("/api/cues", "cues_state");
+  check(cues.status === 200 && cues.body.pausedUntil === null && cues.body.en === true && cues.body.fr === true && cues.body.push === "off", "GET /api/cues -> {pausedUntil, en, fr, push}");
+  const today = await get("/api/watch/today", "watch_today");
+  const items = (today.body.items ?? []) as { id: string; track: string; line: string; status: string }[];
+  check(today.status === 200 && JSON.stringify(Object.keys(today.body)) === '["items"]' && items.some((i) => i.track === "en") && items.some((i) => i.track === "fr"), "GET /api/watch/today -> {items} with English and French lines");
+  check(items.every((i) => JSON.stringify(Object.keys(i).sort()) === '["id","line","status","track"]'), "each Today item is only {id, track, line, status}");
+}
 
 console.log("\nv2: plugin check modules");
 const modules: CheckResult[] = [];

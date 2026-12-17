@@ -692,7 +692,7 @@ The examples below are **hand-written synthetic payloads** for the invented demo
    - `Recap.moment.text` (at most 12 words) and its `rephrase`;
    - `PracticeMeters.caption`, the interim words of the person practising. It is room-scoped, sent only to that room's screens, and never persisted.
 
-   `LiveWindow`, `Nudge`, `NudgeSkipped`, `ConversationEnded`, `LiveState` and `CoachNow` carry **no** transcript text. Nudge and wrist text is generated from the rule (`"[coach] 5 unsure words in 2 minutes. ..."`, at most 60 characters) and never quotes a transcript.
+   `LiveWindow`, `Nudge`, `NudgeSkipped`, `ConversationEnded`, `LiveState` and `CoachNow` carry **no** transcript text. Nudge and wrist text is generated from the rule (`"[coach] 5 unsure words in 2 minutes. ..."`, at most 60 characters) and never quotes a transcript. A cue push to the Watch or iPhone carries only that text, its track and the cue id.
 2. **Other speakers are counted only.** They appear as `others.lines`, `others.words`, `otherLines` and `talkShare`. Their text is never stored, served, logged, put in a fixture or sent to a model. The live engine keeps the v1 rule: stream text stays in memory until Bee tags it as the wearer (score at least 0.5), and anything else is forgotten after 3 minutes.
 3. **The coaching principles are never served.** `coach/principles.local.md` (the operator's own notes, gitignored) is read at runtime by packet A only, to set thresholds and to phrase optional model recaps.
    - Its text never appears in a response, an event, a log, a fixture, a commit or a model output. A model phrasing that shares a 5-word shingle with it is rejected, and the template phrasing is used instead.
@@ -812,7 +812,7 @@ A plugin that throws gets `500 {"error":"plugin_error"}`.
 | `POST /mcp` (`GET`/`DELETE` answer 405) | C (`mcp`) | MCP JSON-RPC over Streamable HTTP, stateless | JSON-RPC result | JSON-RPC errors; tool errors as `isError: true` |
 | `GET /tv/*`, `/p/*`, `/sim/*` | lead (`static`) | | the built files; paths without an extension fall back to `index.html` | `404 not_built` (with the build command), `404 not_found`, `400 bad_path`, `405 method_not_allowed` |
 
-New error codes: `not_implemented` (501), `forbidden` (403), `unknown_recap` (404), `unknown_session` (404), `not_built` (404), `bad_path` (400), `method_not_allowed` (405), `plugin_error` (500), `alexa_rejected` (400), `cues_off` (409), `no_practised_habit` (409), `quiet_hours` (409), `cue_cap` (429), `wrist_down` (503).
+New error codes: `not_implemented` (501), `forbidden` (403), `unknown_recap` (404), `unknown_session` (404), `not_built` (404), `bad_path` (400), `method_not_allowed` (405), `plugin_error` (500), `alexa_rejected` (400), `cues_off` (409), `no_practised_habit` (409), `quiet_hours` (409), `cue_cap` (429), `wrist_down` (503), `unknown_device` (404).
 
 **Live mode policy** (frozen numbers; packet A implements them):
 
@@ -1188,6 +1188,48 @@ GET /api/lessons?date=2026-10-15        (demo, trimmed)
     "vocab": [ { "fr": "le magasin", "en": "the store" } ], "structure": { "name": "Passé composé with être and avoir", "explain": "..." },
     "drill": "Hier, je suis allé au magasin et j'ai acheté une nouvelle veste.",
     "changes": [ { "from": "un nouvelle veste", "to": "une nouvelle veste", "why": "..." } ], "context": [] } ] }
+```
+
+### Spee Watch and iPhone: `/api/devices`, `/api/cues`, `/api/watch/today`
+
+The Spee apps on the Apple Watch and the iPhone get the hub's live cues as push notifications, word for word, and read today's drill lines (`src/hub/push/`). Every route here is trusted-only like the other `/api` routes (loopback, or the LAN with `--lan`): a foreign `Origin` gets `403 forbidden_origin` and a public request `403 forbidden`.
+
+| Route | Body | 2xx | Errors |
+|---|---|---|---|
+| `POST /api/devices` | `{platform: "ios" \| "watchos", token}` (the APNs device token, hex) | `201 {id, platform}`; the same token again is the same device: `200 {id, platform}` | `400 bad_request` |
+| `GET /api/devices` | | `200 {devices: [{id, platform}]}` | |
+| `DELETE /api/devices/<id>` | | `200 {id, removed: true}`; nothing is pushed to it again | `404 unknown_device` |
+| `GET /api/cues` | | `200 {pausedUntil, en, fr, push}` (`push`: `"off"` or `"on (<n> device(s))"`) | |
+| `POST /api/cues/pause` | `{minutes}`, a whole number from 0 to 1440; 0 resumes | `200 {pausedUntil}` (ISO time, or `null`) | `400 bad_request` |
+| `POST /api/cues/tracks` | `{en?, fr?}` booleans, at least one; a missing key keeps its value | `200 {en, fr}` | `400 bad_request` |
+| `GET /api/watch/today` | | `200 {items: [{id, track: "en" \| "fr", line, status}]}` | |
+
+- **The token is never served or logged.** It is kept in `<stateDir>/live/devices.json` (owner-only); answers and logs carry the device `id` only. The switches are kept in `<stateDir>/live/cue-prefs.json`.
+- **What is pushed.** Each `nudge.sent` (English or French) goes to every registered device as one APNs alert: `POST /3/device/<token>` with `apns-topic` (`APNS_TOPIC_IOS` for `ios`, `APNS_TOPIC_WATCH` for `watchos`), `apns-push-type: alert`, `apns-priority: 10`, `apns-expiration` 10 minutes on, and a bearer ES256 provider token (`kid` = `APNS_KEY_ID`, `iss` = `APNS_TEAM_ID`, signed with the `.p8` key in `APNS_KEY_FILE`, reused and renewed after 50 minutes). The body is `{aps: {alert: {body: <the cue text, masked like any screen>}, sound: "default"}, track: "en" | "fr", cueId}`: never transcript text, other speakers' words or Bee ids.
+- **What is not pushed.** A `nudge.skipped` (the caps, quiet hours, live coaching off), the if-then cue (`POST /api/coach/cue`), a cue while paused, and a cue whose track is off. The cue is still decided and published; only the push is held back.
+- **APNs answers.** `410 Unregistered` removes that device; any other failure is logged (status and Apple's reason) and the device stays.
+- **Off by default.** The sender runs only when `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_KEY_FILE` are all set. It posts to Apple's development server when `APNS_ENV=development`, production otherwise; `APNS_URL` overrides both (tests use a local fake). The topics default to `com.kaungzinhein.spee` and `com.kaungzinhein.spee.watchkitapp`. Registering works with the sender off; nothing is sent.
+- **Today.** English cards due today or tried today (their `resay`), then French cards and today's French lesson drills, at most 6 per track. `status` is `due`, `checking` (waiting for Bee), `passed`, `not-yet` or `unverified`, from the latest attempt on that card today: Bee grades it on its next sync, as everywhere in Spee. An item holds only the line to say: no transcript, no other speaker's words.
+
+```text
+POST /api/devices {"platform": "watchos", "token": "<64 hex characters>"}
+201 { "id": "dev_Td_T6kRdOQaZ", "platform": "watchos" }
+
+GET /api/devices
+200 { "devices": [ { "id": "dev_Td_T6kRdOQaZ", "platform": "watchos" } ] }
+
+POST /api/cues/pause {"minutes": 60}
+200 { "pausedUntil": "2026-10-20T18:30:00.040Z" }
+
+POST /api/cues/tracks {"fr": false}
+200 { "en": true, "fr": false }
+
+GET /api/watch/today        (demo, trimmed)
+200 { "items": [
+  { "id": "demo:hedge-i-guess", "track": "en", "line": "The billing export is ready for review today.", "status": "due" },
+  { "id": "demo:vague-referent", "track": "en", "line": "I fixed the invoice retry job this morning.", "status": "due" },
+  { "id": "LESSON:demo:lesson:2", "track": "fr", "line": "Je préférerais aller au cinéma samedi parce que je travaille tard vendredi.", "status": "due" },
+  { "id": "LESSON:demo:lesson:1", "track": "fr", "line": "Peux-tu m'envoyer les notes de la réunion avant midi ?", "status": "due" } ] }
 ```
 
 ### `POST /api/demo/live` (demo only)
