@@ -19,7 +19,7 @@ export interface Device {
   platform: Platform;
   token: string; // lower-case hex
   addedAt: string;
-  rev: number; // bumped each time the same token registers again
+  rev: number; // bumped each time the same token registers again (an APNs 410 removes only the revision it answered)
 }
 
 /** What a device looks like in any answer: never the token. */
@@ -106,14 +106,24 @@ export class DeviceBook {
     return this.list;
   }
 
-  /** True while this registration (same id, same revision) is still the current one. */
-  isCurrent(id: string, rev: number): boolean {
-    return this.list.some((d) => d.id === id && d.rev === rev);
+  /** The device as registered now, or undefined once it is removed. */
+  get(id: string): Device | undefined {
+    return this.list.find((d) => d.id === id);
   }
 
   /**
-   * Registers a device. The same token again is the same device, as a new revision (its platform
-   * updated), so an APNs answer to a push sent before it registered again cannot remove it. Throws
+   * True while a push to this token on this platform is still wanted: the device is registered with
+   * them. Registering again unchanged keeps it true (a pending cue still goes out); a new platform
+   * or a removal makes it false.
+   */
+  deliverable(id: string, token: string, platform: Platform): boolean {
+    return this.list.some((d) => d.id === id && d.token === token && d.platform === platform);
+  }
+
+  /**
+   * Registers a device. The same token again is the same device and stays deliverable, as a new
+   * revision (its platform updated), so an APNs 410 to a push sent before it registered again cannot
+   * remove it. Throws
    * DeviceLimitError at MAX_DEVICES, and the write's error when saving fails (nothing changes).
    */
   add(platform: Platform, token: string): { device: DeviceView; created: boolean } {
@@ -143,7 +153,7 @@ export class DeviceBook {
 }
 
 export interface CuePrefs {
-  pausedUntil: number | null; // hub-clock ms
+  pausedUntil: number | null; // wall-clock ms (Date.now), so a demo hub's restarted clock cannot bring a pause back
   tracks: Record<Track, boolean>;
 }
 

@@ -46,28 +46,34 @@ function config(url: string): ApnsConfig {
 }
 
 const quiet = () => undefined;
-const cue = { id: "ndg_test", rule: "hedge-streak", text: "[coach] 3 hedges in 2 minutes. Say it plainly." };
+const cue = { id: "ndg_test", rule: "hedge-streak", text: "[coach] 3 hedges in 2 minutes. Say it plainly.", decidedAt: Date.now() };
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0)) await c();
 });
 
 describe("review: a retry asks again whether the push is still wanted", () => {
-  it("a device removed while Apple's first answer was pending gets no second request", async () => {
+  it("a device removed while Apple's first answer was pending gets no second request; one still registered does", async () => {
     const apns = await holdingApns();
     const sender = new ApnsSender(config(apns.url));
     cleanups.push(() => sender.close(), apns.close);
     const devices = new DeviceBook(null);
     const prefs = new CuePrefsBook(null);
-    const { device } = devices.add("watchos", hexToken());
+    const gone = devices.add("watchos", hexToken());
+    const keptToken = hexToken();
+    devices.add("ios", keptToken);
     const pusher = new CuePusher({ sender, devices, prefs, clock: Date.now, log: quiet });
     const done = pusher.cue(cue);
-    expect(await apns.waitFor(1)).toBe(1);
-    expect(devices.remove(device.id)).toBe(true);
-    apns.answer(apns.held[0]!, 403, { reason: "ExpiredProviderToken" });
+    expect(await apns.waitFor(2)).toBe(2);
+    expect(devices.remove(gone.device.id)).toBe(true);
+    for (const h of apns.held.slice(0, 2)) apns.answer(h, 403, { reason: "ExpiredProviderToken" });
+    // The registered device's retry is the control: without retries this test fails.
+    expect(await apns.waitFor(3)).toBe(3);
+    expect(apns.held[2]!.token).toBe(keptToken);
+    apns.answer(apns.held[2]!, 200);
     await done;
     await sleep(100);
-    expect(apns.held).toHaveLength(1);
+    expect(apns.held).toHaveLength(3);
   });
 
   it("cues paused while Apple's first answer was pending: no second request", async () => {
@@ -78,13 +84,21 @@ describe("review: a retry asks again whether the push is still wanted", () => {
     const prefs = new CuePrefsBook(null);
     devices.add("ios", hexToken());
     const pusher = new CuePusher({ sender, devices, prefs, clock: Date.now, log: quiet });
-    const done = pusher.cue(cue);
+    // Control: not paused, the 403 is retried once.
+    const first = pusher.cue(cue);
     expect(await apns.waitFor(1)).toBe(1);
-    prefs.pause(60, Date.now());
     apns.answer(apns.held[0]!, 403, { reason: "ExpiredProviderToken" });
+    expect(await apns.waitFor(2)).toBe(2);
+    apns.answer(apns.held[1]!, 200);
+    await first;
+    // Paused while the first answer is pending: no retry.
+    const done = pusher.cue({ ...cue, id: "ndg_test2" });
+    expect(await apns.waitFor(3)).toBe(3);
+    prefs.pause(60, Date.now());
+    apns.answer(apns.held[2]!, 403, { reason: "ExpiredProviderToken" });
     await done;
     await sleep(100);
-    expect(apns.held).toHaveLength(1);
+    expect(apns.held).toHaveLength(3);
   });
 });
 

@@ -215,8 +215,8 @@ export function createLivePlugin(opts: LivePluginOptions = {}): HubPlugin {
       }
       return false;
     },
-    liveOn() {
-      return !!engine && engine.coachingOn();
+    liveSession() {
+      return engine ? engine.liveSession() : null;
     },
     describe() {
       const w = wrist?.status();

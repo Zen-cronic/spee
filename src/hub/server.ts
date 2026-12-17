@@ -172,7 +172,16 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   const apns = apnsConfigFromEnv();
   const sender = "config" in apns ? new ApnsSender(apns.config) : null;
   // Live coaching is asked again at send time: turned off while a cue's Bee to-do was pending, nothing goes out.
-  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: hub.clock, log, liveOn: () => plugins.some((pl) => pl.liveOn?.() === true) });
+  // Live coaching is asked again at send time, by session: a cue decided before live coaching was
+  // turned off (and maybe on again) is never pushed. The pause runs on the wall clock, so a demo
+  // hub, whose clock starts over at each start, never brings back a pause that already ended.
+  const liveSession = () => {
+    for (const pl of plugins) if (pl.liveSession) return pl.liveSession();
+    return null;
+  };
+  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: Date.now, log, liveSession });
+  // A wall-clock time as the hub's clock shows it (the demo clock runs in its own day).
+  const hubTime = (wallMs: number) => new Date(hub.clock() + (wallMs - Date.now())).toISOString();
   log("push.sender", sender ? { on: true, server: sender.url.startsWith("https://api.") ? sender.url : "APNS_URL", devices: devices.all().length } : { on: false, why: "off" in apns ? apns.off : "" });
   const publicBaseUrl = ((opts.publicBaseUrl === undefined ? process.env.PUBLIC_BASE_URL : opts.publicBaseUrl) ?? "").trim().replace(/\/+$/, "") || null;
   const extraLanHosts = opts.extraLanHosts ?? [];
@@ -371,8 +380,9 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
     const frame = `event: ${ev.topic}\nid: ${ev.payload.seq}\ndata: ${JSON.stringify(maskDeep(ev.payload, "screen"))}\n\n`;
     for (const res of sse) sseWrite(res, frame);
     if (ev.topic === "nudge.sent") {
-      const n = ev.payload.nudge as { id?: unknown; rule?: unknown; text?: unknown } | undefined;
-      if (n && typeof n.id === "string" && typeof n.rule === "string" && typeof n.text === "string") void pusher.cue({ id: n.id, rule: n.rule, text: n.text }).catch((err) => log("push.error", { error: String((err as Error)?.message ?? err) }));
+      const n = ev.payload.nudge as { id?: unknown; rule?: unknown; text?: unknown; hops?: { detectedAt?: unknown } } | undefined;
+      const decidedAt = typeof n?.hops?.detectedAt === "number" ? n.hops.detectedAt : ev.payload.at;
+      if (n && typeof n.id === "string" && typeof n.rule === "string" && typeof n.text === "string") void pusher.cue({ id: n.id, rule: n.rule, text: n.text, decidedAt }).catch((err) => log("push.error", { error: String((err as Error)?.message ?? err) }));
     }
   });
   // A change with no contract topic (a lone card closed for idling): every peer rebases on a fresh
@@ -626,19 +636,19 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       }
       case "GET /api/cues": {
         const p = cuePrefs.prefs;
-        return send(res, 200, { pausedUntil: cuePrefs.paused(hub.clock()) ? new Date(p.pausedUntil!).toISOString() : null, ...p.tracks, push: pusher.describe() });
+        return send(res, 200, { pausedUntil: cuePrefs.paused(Date.now()) ? hubTime(p.pausedUntil!) : null, ...p.tracks, push: pusher.describe() });
       }
       case "POST /api/cues/pause": {
         const b = parsePauseBody(await bodyValue(req));
         if ("error" in b) return fail(res, 400, "bad_request", b.error);
         let until: number | null;
         try {
-          until = cuePrefs.pause(b.minutes, hub.clock());
+          until = cuePrefs.pause(b.minutes, Date.now());
         } catch (err) {
           return saveFailed(res, err, "cue switches");
         }
         log("push.pause", { minutes: b.minutes });
-        return send(res, 200, { pausedUntil: until == null ? null : new Date(until).toISOString() });
+        return send(res, 200, { pausedUntil: until == null ? null : hubTime(until) });
       }
       case "POST /api/cues/tracks": {
         const b = parseTracksBody(await bodyValue(req));

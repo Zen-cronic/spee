@@ -17,7 +17,7 @@
 import { join } from "node:path";
 import { readJsonSafe, writeJsonAtomic } from "../atomic.js";
 import type { BeeConversationEvent, BeeLine } from "../bee.js";
-import type { CoachNow, ConversationEnded, FrenchRecap, LiveModeRequest, LiveModeResponse, LiveState, Nudge, NudgeSkipped, Recap, SequencedTopic } from "../contract.js";
+import type { CoachNow, ConversationEnded, FrenchRecap, LiveMode, LiveModeRequest, LiveModeResponse, LiveState, Nudge, NudgeSkipped, Recap, SequencedTopic } from "../contract.js";
 import type { CoachHub } from "../core.js";
 import { localDate } from "../../real/deck.js";
 import { habitNameOf, PER_100_GLOSS } from "../habitNames.js";
@@ -99,9 +99,10 @@ export class LiveEngine {
     this.baseline = computeBaseline(o.hub, { wpm: o.baselineWpm, synthetic: o.demo });
     this.baselineAt = o.hub.clock();
     if (o.loadState && o.stateDir) this.load();
+    this.noteMode(this.policy.mode(this.now()));
     o.wrist.onCircuitOpen = () => {
       const m = this.policy.turnOff("wrist-down", this.now());
-      if (m) this.publish("live.mode", { mode: m });
+      if (m) this.noteMode(m), this.publish("live.mode", { mode: m });
     };
   }
 
@@ -196,6 +197,7 @@ export class LiveEngine {
 
   setMode(req: LiveModeRequest): LiveModeResponse {
     const mode = this.policy.set(req, this.now());
+    this.noteMode(mode);
     if (this.expiryTimer) clearTimeout(this.expiryTimer);
     this.expiryTimer = null;
     if (mode.enabled && mode.expiresAt != null) {
@@ -210,6 +212,7 @@ export class LiveEngine {
   private checkExpiry() {
     const m = this.policy.expireIfDue(this.now());
     if (m) {
+      this.noteMode(m);
       this.publish("live.mode", { mode: m });
       this.log("live.mode", { enabled: false, reason: "expired" });
     }
@@ -491,8 +494,24 @@ export class LiveEngine {
 
   /** Live coaching is on right now (an expired mode is turned off first, with its live.mode). */
   coachingOn(): boolean {
+    return this.liveSession() !== null;
+  }
+
+  /**
+   * The live coaching session now: a new one starts each time live coaching goes from off to on
+   * (extending it while on keeps the session). null while off. A cue belongs to the session it was
+   * decided in, so a cue decided before an off and on again is never pushed.
+   */
+  liveSession(): { id: number; since: number } | null {
     this.checkExpiry();
-    return this.policy.mode(this.now()).enabled;
+    this.noteMode(this.policy.mode(this.now()));
+    return this.session.on ? { id: this.session.id, since: this.session.since } : null;
+  }
+
+  private session = { on: false, id: 0, since: 0 };
+  private noteMode(m: LiveMode) {
+    if (m.enabled && !this.session.on) this.session = { on: true, id: this.session.id + 1, since: m.since ?? this.now() };
+    else if (!m.enabled && this.session.on) this.session = { ...this.session, on: false };
   }
 
   state(): LiveState {
