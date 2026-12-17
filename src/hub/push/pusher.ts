@@ -19,8 +19,13 @@ export const pushText = (text: string) => (text.startsWith(BEE_TODO_PREFIX) ? te
 
 export const trackOf = (rule: string): Track => (rule.startsWith("fr-") ? "fr" : "en");
 
+/** At most this many APNs requests are open at once; the rest wait their turn. */
+export const PUSH_CONCURRENCY = 4;
+/** At most this many sends wait for a turn; beyond it a send is dropped and logged. */
+export const PUSH_QUEUE_MAX = 100;
+
 export interface PushOptions {
-  sender: ApnsSender | null; // null: pushes are off (no APNs key set)
+  sender: Pick<ApnsSender, "send"> | null; // null: pushes are off (no APNs key set)
   devices: DeviceBook;
   prefs: CuePrefsBook;
   clock: () => number;
@@ -28,10 +33,27 @@ export interface PushOptions {
 }
 
 export class CuePusher {
+  private active = 0;
+  private waiting: (() => void)[] = [];
   constructor(private o: PushOptions) {}
 
   describe(): string {
     return this.o.sender ? `on (${this.o.devices.all().length} device(s))` : "off";
+  }
+
+  /** Sends now, or once a slot frees up; false when the queue is full. */
+  private async slot<T>(f: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
+    if (this.active >= PUSH_CONCURRENCY) {
+      if (this.waiting.length >= PUSH_QUEUE_MAX) return { ran: false };
+      await new Promise<void>((ok) => this.waiting.push(ok));
+    }
+    this.active++;
+    try {
+      return { ran: true, value: await f() };
+    } finally {
+      this.active--;
+      this.waiting.shift()?.();
+    }
   }
 
   /** A decided cue. Resolves once every device has answered (tests and logs; callers need not wait). */
@@ -46,15 +68,29 @@ export class CuePusher {
     const expirationS = Math.floor(Date.now() / 1000) + CUE_PUSH_TTL_S;
     await Promise.all(
       targets.map(async (d) => {
-        let r: ApnsResult;
-        try {
-          r = await sender.send({ token: d.token, platform: d.platform, payload, expirationS });
-        } catch (err) {
-          r = { status: 0, reason: String((err as Error)?.message ?? err).slice(0, 60) };
-        }
+        // Asked again just before each request: the device may be gone, or cues paused or switched
+        // off, while this send waited for a slot or for Apple's first answer.
+        const wanted = () => devices.isCurrent(d.id, d.rev) && prefs.allows(track, this.o.clock());
+        const out = await this.slot(async (): Promise<ApnsResult> => {
+          if (!wanted()) return { status: 0, reason: "not_wanted" };
+          try {
+            return await sender.send({ token: d.token, platform: d.platform, payload, expirationS }, wanted);
+          } catch (err) {
+            return { status: 0, reason: String((err as Error)?.message ?? err).slice(0, 60) };
+          }
+        });
+        if (!out.ran) return void this.o.log("push.dropped", { cueId: n.id, track, device: d.id, why: "queue-full" });
+        const r = out.value;
         if (r.status === 200) return void this.o.log("push.sent", { cueId: n.id, track, device: d.id });
+        if (r.reason === "not_wanted") return void this.o.log("push.held", { cueId: n.id, track, device: d.id, why: "changed-while-sending" });
         this.o.log("push.failed", { cueId: n.id, track, device: d.id, status: r.status, reason: r.reason });
-        if (r.status === 410 && devices.remove(d.id)) this.o.log("push.device-removed", { device: d.id, reason: r.reason });
+        if (r.status !== 410) return;
+        // Only the registration this push went to: one made again since then stays.
+        try {
+          if (devices.remove(d.id, d.rev)) this.o.log("push.device-removed", { device: d.id, reason: r.reason });
+        } catch (err) {
+          this.o.log("push.device-remove-failed", { device: d.id, error: (err as NodeJS.ErrnoException).code ?? "write_failed" });
+        }
       }),
     );
   }

@@ -11,7 +11,7 @@
 // Apple's reason and the device id only.
 import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { connect, constants, type ClientHttp2Session } from "node:http2";
+import { connect, constants, type ClientHttp2Session, type ClientHttp2Stream } from "node:http2";
 
 export const APNS_PRODUCTION = "https://api.push.apple.com";
 export const APNS_DEVELOPMENT = "https://api.sandbox.push.apple.com";
@@ -70,7 +70,10 @@ export interface ApnsRequest {
 export class ApnsSender {
   private jwt: { token: string; madeAt: number } | null = null;
   private session: ClientHttp2Session | null = null;
-  constructor(private c: ApnsConfig) {}
+  private timeoutMs: number;
+  constructor(private c: ApnsConfig, o: { timeoutMs?: number } = {}) {
+    this.timeoutMs = o.timeoutMs ?? SEND_TIMEOUT_MS;
+  }
 
   get url() {
     return this.c.url;
@@ -96,25 +99,37 @@ export class ApnsSender {
     return s;
   }
 
-  async send(r: ApnsRequest): Promise<ApnsResult> {
+  /**
+   * Sends one alert. `stillWanted` is asked again before a retry: the device may have been removed,
+   * or cues paused or switched off, while the first request was waiting for Apple.
+   */
+  async send(r: ApnsRequest, stillWanted: () => boolean = () => true): Promise<ApnsResult> {
     const first = await this.once(r, false);
     // A token Apple calls expired is made again once (a clock jump, a sleep).
-    if (first.status === 403 && first.reason === "ExpiredProviderToken") return this.once(r, true);
+    if (first.status === 403 && first.reason === "ExpiredProviderToken") return stillWanted() ? this.once(r, true) : { status: 0, reason: "not_wanted" };
     return first;
   }
 
   private once(r: ApnsRequest, freshToken: boolean): Promise<ApnsResult> {
     return new Promise((resolve) => {
       let done = false;
+      let stream: ClientHttp2Stream | null = null;
       const finish = (x: ApnsResult) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         resolve(x);
       };
-      const timer = setTimeout(() => finish({ status: 0, reason: "timeout" }), SEND_TIMEOUT_MS);
+      // A request Apple has not answered in time is cancelled, so it frees its slot on the connection.
+      const timer = setTimeout(() => {
+        finish({ status: 0, reason: "timeout" });
+        if (stream && !stream.closed && !stream.destroyed) {
+          stream.removeAllListeners("data");
+          stream.removeAllListeners("response");
+          stream.close(constants.NGHTTP2_CANCEL);
+        }
+      }, this.timeoutMs);
       timer.unref?.();
-      let stream;
       try {
         const body = JSON.stringify(r.payload);
         stream = this.connection().request({
@@ -132,14 +147,15 @@ export class ApnsSender {
       } catch (err) {
         return finish({ status: 0, reason: (err as NodeJS.ErrnoException).code ?? "request_failed" });
       }
+      const s = stream;
       let status = 0;
       let text = "";
-      stream.setEncoding("utf8");
-      stream.on("response", (h) => (status = Number(h[constants.HTTP2_HEADER_STATUS] ?? 0)));
-      stream.on("data", (d: string) => {
+      s.setEncoding("utf8");
+      s.on("response", (h) => (status = Number(h[constants.HTTP2_HEADER_STATUS] ?? 0)));
+      s.on("data", (d: string) => {
         if (text.length + d.length <= 4096) text += d; // Apple's error bodies are small; never buffer more
       });
-      stream.on("end", () => {
+      s.on("end", () => {
         let reason: string | null = null;
         try {
           const j = text ? JSON.parse(text) : null;
@@ -149,7 +165,7 @@ export class ApnsSender {
         }
         finish({ status, reason });
       });
-      stream.on("error", (err: NodeJS.ErrnoException) => finish({ status, reason: err.code ?? "stream_error" }));
+      s.on("error", (err: NodeJS.ErrnoException) => finish({ status, reason: err.code ?? "stream_error" }));
     });
   }
 
