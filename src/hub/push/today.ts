@@ -34,7 +34,7 @@ export function statusFrom(a: Attempt | undefined): TodayStatus {
 
 /**
  * Cards due today or tried today, then today's French lesson drills that are not cards yet, at most
- * TODAY_PER_TRACK per track, in deck order.
+ * TODAY_PER_TRACK per track: the English lines first, then the French, each in deck order.
  */
 export function watchToday(o: { cards: TodayCard[]; lessonDrills: { cardId: string; drill: string }[]; attemptsToday: Attempt[] }): { items: TodayItem[] } {
   const latest = new Map<string, Attempt>();
@@ -53,5 +53,6 @@ export function watchToday(o: { cards: TodayCard[]; lessonDrills: { cardId: stri
   };
   for (const c of o.cards) if (c.dueNow || latest.has(c.id)) push(c.id, c.lang === "fr" ? "fr" : "en", c.resay);
   for (const l of o.lessonDrills) push(l.cardId, "fr", l.drill);
-  return { items };
+  // English first, then French; each track keeps its own order (a stable sort).
+  return { items: [...items.filter((i) => i.track === "en"), ...items.filter((i) => i.track === "fr")] };
 }
