@@ -9,7 +9,7 @@
 // ./demo.ts. With "hide my numbers" on (GET /api/display), the language is shown but no counts.
 import { localDate, TZ } from "../real/deck.js";
 import { DEMO_CONTEXT, DEMO_LESSONS } from "./demo.js";
-import { forgetContext, loadContext, loadPackets, loadSettings, newestFirst, packetView, patchSettings, pruneContext, saveSettings, unitsUsed } from "./store.js";
+import { CARD_PREFIX, forgetContext, loadContext, loadPackets, loadSettings, newestFirst, packetView, patchSettings, pruneContext, saveSettings, unitsUsed } from "./store.js";
 import { CONTEXT_EXPLAIN, type ContextLine, type LessonPacket, type LessonSettings, type LessonSettingsResponse, type LessonsResponse } from "./types.js";
 
 export const LESSONS_SHOWN = 50;
@@ -72,6 +72,15 @@ export class LessonsBook {
       context: this.memSettings.context,
       contextExplain: this.explain(),
     };
+  }
+
+  /** Today's lesson drills (the French line to say), latest at the top: the Watch's Today list. */
+  todayDrills(): { cardId: string; drill: string }[] {
+    const today = localDate(this.o.clock(), this.tz);
+    return this.packets()
+      .packets.filter((p) => p.date === today)
+      .sort(newestFirst)
+      .map((p) => ({ cardId: `${CARD_PREFIX}${p.key}`, drill: p.drill }));
   }
 
   settingsView(hideNumbers: boolean): LessonSettingsResponse {

@@ -40,6 +40,11 @@ import { DisplayBook } from "./display.js";
 import { frenchReport, FrenchSettingMarks, hideNumbers, isFrenchSetting, parseClassSlot } from "./frenchStats.js";
 import { loadPrereg } from "./stats.js";
 import { LessonsBook } from "../lessons/hub.js";
+import { localDate } from "../real/deck.js";
+import { apnsConfigFromEnv, ApnsSender } from "./push/apns.js";
+import { CuePrefsBook, DeviceBook, parseDeviceBody, parsePauseBody, parseTracksBody } from "./push/devices.js";
+import { CuePusher } from "./push/pusher.js";
+import { watchToday } from "./push/today.js";
 
 export { CONTRACT_VERSION };
 export const DEFAULT_PORT = 8791; // Rack Board uses 8792, the bridge example 8800
@@ -94,6 +99,12 @@ export function lanIp(ifaces: ReturnType<typeof networkInterfaces> = networkInte
 // A JSON object body, at most 64 kB. Chunks are joined as bytes before decoding, so a multi-byte
 // character split across chunks survives.
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const o = await bodyValue(req);
+  return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : {};
+}
+
+// The JSON body as sent (null, an array, a number...), or undefined when it is empty. Not JSON throws.
+async function bodyValue(req: IncomingMessage): Promise<unknown> {
   const parts: Buffer[] = [];
   let n = 0;
   for await (const chunk of req) {
@@ -103,9 +114,8 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
     parts.push(b);
   }
   const s = Buffer.concat(parts).toString("utf8");
-  if (!s.trim()) return {};
-  const o = JSON.parse(s);
-  return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  if (!s.trim()) return undefined;
+  return JSON.parse(s) as unknown;
 }
 
 const SOURCES = new Set<ProvisionalSource>(["phone", "alexa", "mcp", "typed"]);
@@ -145,6 +155,14 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   const frPrereg = frPreregPath && existsSync(frPreregPath) ? loadPrereg(frPreregPath) : null;
   // French lessons (src/lessons/hub.ts): packets from `npm run lessons`, served read-only; context pruned on start.
   const lessons = new LessonsBook({ stateDir: setup.stateDir ?? null, demo: !!setup.demo, tz: hub.tz, clock: hub.clock, log });
+  // Spee Watch and iPhone (src/hub/push/): registered devices, the cue switches, and the APNs sender
+  // (off unless APNS_KEY_ID, APNS_TEAM_ID and APNS_KEY_FILE are set). Every decided live cue is pushed.
+  const devices = new DeviceBook(setup.stateDir ?? null);
+  const cuePrefs = new CuePrefsBook(setup.stateDir ?? null);
+  const apns = apnsConfigFromEnv();
+  const sender = "config" in apns ? new ApnsSender(apns.config) : null;
+  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: hub.clock, log });
+  log("push.sender", sender ? { on: true, server: sender.url.startsWith("https://api.") ? sender.url : "APNS_URL", devices: devices.all().length } : { on: false, why: "off" in apns ? apns.off : "" });
   const publicBaseUrl = ((opts.publicBaseUrl === undefined ? process.env.PUBLIC_BASE_URL : opts.publicBaseUrl) ?? "").trim().replace(/\/+$/, "") || null;
   const extraLanHosts = opts.extraLanHosts ?? [];
   const trustLan = opts.trustLan ?? process.env.HUB_TRUST_LAN === "1";
@@ -341,6 +359,10 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
     for (const room of bridge.rooms.values()) bridge.broadcast(room, { type: "app", topic: ev.topic, payload: ev.payload });
     const frame = `event: ${ev.topic}\nid: ${ev.payload.seq}\ndata: ${JSON.stringify(maskDeep(ev.payload, "screen"))}\n\n`;
     for (const res of sse) sseWrite(res, frame);
+    if (ev.topic === "nudge.sent") {
+      const n = ev.payload.nudge as { id?: unknown; rule?: unknown; text?: unknown } | undefined;
+      if (n && typeof n.id === "string" && typeof n.rule === "string" && typeof n.text === "string") void pusher.cue({ id: n.id, rule: n.rule, text: n.text }).catch((err) => log("push.error", { error: String((err as Error)?.message ?? err) }));
+    }
   });
   // A change with no contract topic (a lone card closed for idling): every peer rebases on a fresh
   // hub.state, the same frame a join gets.
@@ -433,6 +455,18 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
     if (underPrefix(path, "/api/lessons")) {
       const r = await lessons.route(method, path, url, () => body(req), { hideNumbers: display.settings.hideNumbers, dataLabel: hub.dataLabel });
       if (r) return send(res, r.status, r.body);
+    }
+    const deviceMatch = method === "DELETE" ? /^\/api\/devices\/([^/]+)$/.exec(path) : null;
+    if (deviceMatch) {
+      let id: string;
+      try {
+        id = decodeURIComponent(deviceMatch[1]!);
+      } catch {
+        return fail(res, 404, "unknown_device", "no such device");
+      }
+      if (!devices.remove(id)) return fail(res, 404, "unknown_device", "no such device");
+      log("push.device-removed", { device: id, by: "http" });
+      return send(res, 200, { id, removed: true });
     }
     const attemptMatch = method === "GET" ? /^\/api\/attempts\/([\w-]+)$/.exec(path) : null;
     if (attemptMatch) {
@@ -560,6 +594,39 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
         if (upcoming !== null && upcoming !== "0" && upcoming !== "1") return fail(res, 400, "bad_request", "upcoming must be 0 or 1");
         return send(res, 200, await buildBrief(hub, setup.calendar, { upcoming: upcoming === "1" }));
       }
+      case "GET /api/devices":
+        return send(res, 200, { devices: devices.views() });
+      case "POST /api/devices": {
+        const d = parseDeviceBody(await bodyValue(req));
+        if ("error" in d) return fail(res, 400, "bad_request", d.error);
+        const r = devices.add(d.platform, d.token);
+        if (r.created) log("push.device-added", { device: r.device.id, platform: r.device.platform });
+        return send(res, r.created ? 201 : 200, r.device);
+      }
+      case "GET /api/cues": {
+        const p = cuePrefs.prefs;
+        return send(res, 200, { pausedUntil: cuePrefs.paused(hub.clock()) ? new Date(p.pausedUntil!).toISOString() : null, ...p.tracks, push: pusher.describe() });
+      }
+      case "POST /api/cues/pause": {
+        const b = parsePauseBody(await bodyValue(req));
+        if ("error" in b) return fail(res, 400, "bad_request", b.error);
+        const until = cuePrefs.pause(b.minutes, hub.clock());
+        log("push.pause", { minutes: b.minutes });
+        return send(res, 200, { pausedUntil: until == null ? null : new Date(until).toISOString() });
+      }
+      case "POST /api/cues/tracks": {
+        const b = parseTracksBody(await bodyValue(req));
+        if ("error" in b) return fail(res, 400, "bad_request", b.error);
+        const t = cuePrefs.setTracks(b);
+        log("push.tracks", t);
+        return send(res, 200, t);
+      }
+      case "GET /api/watch/today": {
+        const today = hub.today();
+        const attemptsToday = hub.attempts.filter((a) => localDate(a.createdAt, hub.tz) === today);
+        const cards = hub.practiceDeck().cards.map((c) => hub.view(c));
+        return send(res, 200, watchToday({ cards, lessonDrills: lessons.todayDrills(), attemptsToday }));
+      }
       case "GET /api/events/recent":
         return send(res, 200, { events: hub.recent });
       case "GET /api/events": {
@@ -606,6 +673,7 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       }
     }
     hub.dispose();
+    sender?.close();
     setup.stop();
     for (const r of sse) r.end();
     sse.clear();
