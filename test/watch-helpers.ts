@@ -174,6 +174,12 @@ export const closeAllHubs = async () => {
   for (const h of hubs.splice(0)) await h.close();
 };
 
+/** The Bee to-do tag that makes Spee's nudges stand out in the Bee app. */
+export const BEE_TODO_PREFIX = "[coach] ";
+
+/** What a Watch or iPhone notification shows for a cue: the cue text without a leading Bee to-do tag. */
+export const pushText = (cueText: string) => (cueText.startsWith(BEE_TODO_PREFIX) ? cueText.slice(BEE_TODO_PREFIX.length) : cueText);
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Registers a device and insists on the 201 the spec promises. */

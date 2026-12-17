@@ -4,7 +4,7 @@
 // are synthetic and include a planted other-speaker line that must never leave the hub.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { DEMO_SCRIPTS, PLANTED_OTHER_MARKER } from "../src/hub/live/demoScripts.js";
-import { brief, closeAllHubs, makeApnsKey, playScript, register, setApnsEnv, startFakeApns, startHub, stringLeaves, waitForPushes, type ApnsKey, type FakeApns } from "./watch-helpers.js";
+import { brief, closeAllHubs, makeApnsKey, playScript, pushText, register, setApnsEnv, startFakeApns, startHub, stringLeaves, waitForPushes, type ApnsKey, type FakeApns } from "./watch-helpers.js";
 
 let fake: FakeApns;
 let key: ApnsKey;
@@ -39,13 +39,13 @@ async function pushesFor(name: ScriptName) {
 }
 
 /**
- * The only strings a push body may hold: the cue text itself, the track ("en"/"fr"), and short
+ * The only strings a push body may hold: the cue text itself (without the Bee to-do "[coach] " tag), the track ("en"/"fr"), and short
  * id-like or setting values with no spaces (a cue id, a sound name). Anything with a space that is
  * not the cue text is a sentence from somewhere else.
  */
 function strangers(body: unknown, cueText: string, conversationId: string) {
   return stringLeaves(body).filter(({ path, value }) => {
-    if (value === cueText && path === "aps.alert.body") return false;
+    if (value === pushText(cueText) && path === "aps.alert.body") return false;
     if (value.includes(conversationId)) return true;
     if (/\s/.test(value)) return true;
     if (value.length > 64) return true;

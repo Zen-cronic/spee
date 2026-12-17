@@ -1,10 +1,11 @@
 // R2 cues arrive word for word: when the hub decides a live cue (English or French), every
 // registered device gets one APNs request within 10 s, with the right topic, push type, an ES256
 // provider token and the cue text as the alert body; a 410 Unregistered removes the device.
+// Change 2026-12-17: the alert body drops the leading "[coach] " that the Bee to-do carries.
 // Acceptance tests written from the spec (2026-12-17), before the feature. The APNs server is a
 // local fake (cleartext HTTP/2 via APNS_URL) and the key is generated here: nothing reaches Apple.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { brief, closeAllHubs, makeApnsKey, playScript, readJwt, register, setApnsEnv, startFakeApns, startHub, TOPIC_IOS, TOPIC_WATCH, waitForPushes, type ApnsKey, type ApnsRequest, type FakeApns } from "./watch-helpers.js";
+import { BEE_TODO_PREFIX, brief, closeAllHubs, makeApnsKey, playScript, pushText, readJwt, register, setApnsEnv, startFakeApns, startHub, TOPIC_IOS, TOPIC_WATCH, waitForPushes, type ApnsKey, type ApnsRequest, type FakeApns } from "./watch-helpers.js";
 
 let fake: FakeApns;
 let key: ApnsKey;
@@ -99,19 +100,33 @@ describe("R2: an English cue reaches a Watch and an iPhone", { timeout: 40_000 }
     expect(jwt.payload.iat).toBeGreaterThan(nowS - 3600);
   });
 
-  it("R2: the body is JSON whose aps.alert.body is exactly the cue text, at most 60 characters", () => {
+  it("R2: the body is JSON whose aps.alert.body is the cue text without the Bee to-do prefix, at most 60 characters", () => {
     expect(watchReqs.length, brief(all)).toBe(cues.length);
     watchReqs.forEach((r, i) => {
       expect(r.body, "the body is not JSON").not.toBeNull();
-      expect(r.body.aps?.alert?.body).toBe(cues[i]!.text);
+      expect(r.body.aps?.alert?.body).toBe(pushText(cues[i]!.text));
       expect(r.body.aps.alert.body.length).toBeLessThanOrEqual(60);
     });
-    phoneReqs.forEach((r, i) => expect(r.body?.aps?.alert?.body).toBe(cues[i]!.text));
+    phoneReqs.forEach((r, i) => expect(r.body?.aps?.alert?.body).toBe(pushText(cues[i]!.text)));
+  });
+
+  it("R2: a cue whose Bee to-do text starts with \"[coach] \" arrives on the Watch and iPhone without it", () => {
+    const tagged = cues.map((c, i) => ({ c, i })).filter(({ c }) => c.text.startsWith(BEE_TODO_PREFIX));
+    expect(tagged.length, "the demo story decided no [coach]-tagged cue").toBeGreaterThan(0);
+    expect(watchReqs.length, brief(all)).toBe(cues.length);
+    expect(phoneReqs.length, brief(all)).toBe(cues.length);
+    for (const { c, i } of tagged) {
+      for (const r of [watchReqs[i]!, phoneReqs[i]!]) {
+        const body = r.body?.aps?.alert?.body as string | undefined;
+        expect(body?.startsWith(BEE_TODO_PREFIX), brief([r])).toBe(false);
+        expect(body).toBe(c.text.slice(BEE_TODO_PREFIX.length));
+      }
+    }
   });
 });
 
 describe("R2: a French cue arrives word for word", { timeout: 40_000 }, () => {
-  it("R2: a French cue reaches a Watch with its exact text", async () => {
+  it("R2: a French cue reaches a Watch with its exact text, minus the Bee to-do prefix", async () => {
     fake.requests.length = 0;
     const hub = await startHub();
     const w = await register(hub, "watchos");
@@ -119,7 +134,7 @@ describe("R2: a French cue arrives word for word", { timeout: 40_000 }, () => {
     expect(run.cues.length, "the French demo decided no cue").toBeGreaterThan(0);
     const reqs = await waitForPushes(fake, w.token, run.cues.length);
     expect(reqs.length, brief(fake.requests)).toBe(run.cues.length);
-    expect(reqs.map((r) => r.body?.aps?.alert?.body)).toEqual(run.cues.map((c) => c.text));
+    expect(reqs.map((r) => r.body?.aps?.alert?.body)).toEqual(run.cues.map((c) => pushText(c.text)));
     expect(reqs[0]!.headers["apns-topic"]).toBe(TOPIC_WATCH);
     expect(reqs[0]!.at - run.cues[0]!.at).toBeLessThanOrEqual(10_000);
     await closeAllHubs();
