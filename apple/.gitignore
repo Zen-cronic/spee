@@ -1,0 +1,7 @@
+FontCandidates/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+.build/
+build/
+Spee.xcodeproj/

@@ -1,0 +1,4 @@
+{
+  "_comment": "Scoped to the Apple apps and their design files for now. src, test, tv, web and scripts predate this file and have open lint hits (middle dots, arrows, the Inter font); they join the check when those surfaces move to the shared tokens.",
+  "exclude": ["src", "test", "tv", "web", "scripts"]
+}
