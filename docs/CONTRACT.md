@@ -812,7 +812,7 @@ A plugin that throws gets `500 {"error":"plugin_error"}`.
 | `POST /mcp` (`GET`/`DELETE` answer 405) | C (`mcp`) | MCP JSON-RPC over Streamable HTTP, stateless | JSON-RPC result | JSON-RPC errors; tool errors as `isError: true` |
 | `GET /tv/*`, `/p/*`, `/sim/*` | lead (`static`) | | the built files; paths without an extension fall back to `index.html` | `404 not_built` (with the build command), `404 not_found`, `400 bad_path`, `405 method_not_allowed` |
 
-New error codes: `not_implemented` (501), `forbidden` (403), `unknown_recap` (404), `unknown_session` (404), `not_built` (404), `bad_path` (400), `method_not_allowed` (405), `plugin_error` (500), `alexa_rejected` (400), `cues_off` (409), `no_practised_habit` (409), `quiet_hours` (409), `cue_cap` (429), `wrist_down` (503), `unknown_device` (404).
+New error codes: `not_implemented` (501), `forbidden` (403), `unknown_recap` (404), `unknown_session` (404), `not_built` (404), `bad_path` (400), `method_not_allowed` (405), `plugin_error` (500), `alexa_rejected` (400), `cues_off` (409), `no_practised_habit` (409), `quiet_hours` (409), `cue_cap` (429), `wrist_down` (503), `unknown_device` (404), `device_limit` (409), `save_failed` (500).
 
 **Live mode policy** (frozen numbers; packet A implements them):
 
@@ -1196,20 +1196,22 @@ The Spee apps on the Apple Watch and the iPhone get the hub's live cues as push 
 
 | Route | Body | 2xx | Errors |
 |---|---|---|---|
-| `POST /api/devices` | `{platform: "ios" \| "watchos", token}` (the APNs device token, hex) | `201 {id, platform}`; the same token again is the same device: `200 {id, platform}` | `400 bad_request` |
+| `POST /api/devices` | `{platform: "ios" \| "watchos", token}` (the APNs device token, hex) | `201 {id, platform}`; the same token again is the same device: `200 {id, platform}` | `400 bad_request`, `409 device_limit` (at most 20 devices), `500 save_failed` |
 | `GET /api/devices` | | `200 {devices: [{id, platform}]}` | |
-| `DELETE /api/devices/<id>` | | `200 {id, removed: true}`; nothing is pushed to it again | `404 unknown_device` |
+| `DELETE /api/devices/<id>` | | `200 {id, removed: true}`; nothing is pushed to it again | `404 unknown_device`, `500 save_failed` |
 | `GET /api/cues` | | `200 {pausedUntil, en, fr, push}` (`push`: `"off"` or `"on (<n> device(s))"`) | |
-| `POST /api/cues/pause` | `{minutes}`, a whole number from 0 to 1440; 0 resumes | `200 {pausedUntil}` (ISO time, or `null`) | `400 bad_request` |
-| `POST /api/cues/tracks` | `{en?, fr?}` booleans, at least one; a missing key keeps its value | `200 {en, fr}` | `400 bad_request` |
+| `POST /api/cues/pause` | `{minutes}`, a whole number from 0 to 1440; 0 resumes | `200 {pausedUntil}` (ISO time, or `null`) | `400 bad_request`, `500 save_failed` |
+| `POST /api/cues/tracks` | `{en?, fr?}` booleans, at least one; a missing key keeps its value | `200 {en, fr}` | `400 bad_request`, `500 save_failed` |
 | `GET /api/watch/today` | | `200 {items: [{id, track: "en" \| "fr", line, status}]}` | |
 
-- **The token is never served or logged.** It is kept in `<stateDir>/live/devices.json` (owner-only); answers and logs carry the device `id` only. The switches are kept in `<stateDir>/live/cue-prefs.json`.
+- **The token is never served or logged.** It is kept in `<stateDir>/live/devices.json` (owner-only); answers and logs carry the device `id` only. A body that is not JSON gets the fixed answer `400 {"error": "bad_request", "message": "the body is not valid JSON"}`, on every route, so no part of it is echoed or logged. The switches are kept in `<stateDir>/live/cue-prefs.json`.
+- **A change counts once it is saved.** A registration, removal, pause or track change whose write fails answers `500 save_failed` and changes nothing; a retry saves it. These two files have no backup copy: a file that cannot be read is removed and the defaults are used (no device, cues on), so a removed device never comes back.
+- **Limits.** At most 20 devices (`MAX_DEVICES`); one more answers `409 device_limit` until one is removed. A cue opens at most 4 APNs requests at once (`PUSH_CONCURRENCY`) and at most 100 wait their turn; a request Apple has not answered in 8 s is cancelled.
 - **What is pushed.** Each `nudge.sent` (English or French) goes to every registered device as one APNs alert: `POST /3/device/<token>` with `apns-topic` (`APNS_TOPIC_IOS` for `ios`, `APNS_TOPIC_WATCH` for `watchos`), `apns-push-type: alert`, `apns-priority: 10`, `apns-expiration` 10 minutes on, and a bearer ES256 provider token (`kid` = `APNS_KEY_ID`, `iss` = `APNS_TEAM_ID`, signed with the `.p8` key in `APNS_KEY_FILE`, reused and renewed after 50 minutes). The body is `{aps: {alert: {body: <the cue text without the Bee to-do tag `[coach] `, masked like any screen>}, sound: "default"}, track: "en" | "fr", cueId}`: never transcript text, other speakers' words or Bee ids.
 - **What is not pushed.** A `nudge.skipped` (the caps, quiet hours, live coaching off), the if-then cue (`POST /api/coach/cue`), a cue while paused, and a cue whose track is off. The cue is still decided and published; only the push is held back.
-- **APNs answers.** `410 Unregistered` removes that device; any other failure is logged (status and Apple's reason) and the device stays.
+- **APNs answers.** `410 Unregistered` removes that device, unless it registered again after that push went out; any other failure is logged (status and Apple's reason) and the device stays. A `403 ExpiredProviderToken` is retried once with a new token, only if the device is still registered and cues are still on for that track.
 - **Off by default.** The sender runs only when `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_KEY_FILE` are all set. It posts to Apple's development server when `APNS_ENV=development`, production otherwise; `APNS_URL` overrides both (tests use a local fake). The topics default to `com.kaungzinhein.spee` and `com.kaungzinhein.spee.watchkitapp`. Registering works with the sender off; nothing is sent.
-- **Today.** English cards due today or tried today (their `resay`), then French cards and today's French lesson drills, at most 6 per track. `status` is `due`, `checking` (waiting for Bee), `passed`, `not-yet` or `unverified`, from the latest attempt on that card today: Bee grades it on its next sync, as everywhere in Spee. An item holds only the line to say: no transcript, no other speaker's words.
+- **Today.** English cards due today or tried today (their `resay`) first, then French cards and today's French lesson drills, each track in deck order, at most 6 per track. `status` is `due`, `checking` (waiting for Bee), `passed`, `not-yet` or `unverified`, from the latest attempt on that card today: Bee grades it on its next sync, as everywhere in Spee. An item holds only the line to say: no transcript, no other speaker's words.
 
 ```text
 POST /api/devices {"platform": "watchos", "token": "<64 hex characters>"}
