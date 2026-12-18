@@ -196,6 +196,8 @@ export class LiveEngine {
   // Mode
 
   setMode(req: LiveModeRequest): LiveModeResponse {
+    // A session that ran out ends first, so turning it on again starts a new one (its held cues stay held).
+    this.checkExpiry();
     const mode = this.policy.set(req, this.now());
     this.noteMode(mode);
     if (this.expiryTimer) clearTimeout(this.expiryTimer);
@@ -331,8 +333,10 @@ export class LiveEngine {
       return;
     }
     this.policy.recordSent(e.rule, now);
+    const sessionId = this.liveSession()?.id ?? null;
     w.nudges.sent++;
     const id = newId("ndg", now);
+    this.noteCueSession(id, sessionId);
     const text = nudgeText(e);
     const hops = { spokenAt: Math.round(line.endAt), beeAt: line.beeAt, detectedAt: now };
     void this.o.wrist.send({ kind: "nudge", refId: id, text: maskOut(text, "screen") }).then((r) => {
@@ -509,6 +513,16 @@ export class LiveEngine {
   }
 
   private session = { on: false, id: 0, since: 0 };
+  // The session each recent cue was decided in (cue pushes compare it with the session now).
+  private cueSessions = new Map<string, number | null>();
+  private noteCueSession(cueId: string, sessionId: number | null) {
+    this.cueSessions.set(cueId, sessionId);
+    if (this.cueSessions.size > 200) this.cueSessions.delete(this.cueSessions.keys().next().value!);
+  }
+  /** The live coaching session a cue was decided in, or null (unknown, or decided while off). */
+  cueSession(cueId: string): number | null {
+    return this.cueSessions.get(cueId) ?? null;
+  }
   private noteMode(m: LiveMode) {
     if (m.enabled && !this.session.on) this.session = { on: true, id: this.session.id + 1, since: m.since ?? this.now() };
     else if (!m.enabled && this.session.on) this.session = { ...this.session, on: false };

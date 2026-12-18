@@ -186,7 +186,11 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
     for (const pl of plugins) if (pl.liveSession) return pl.liveSession();
     return null;
   };
-  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: Date.now, log, liveSession });
+  const cueSession = (cueId: string) => {
+    for (const pl of plugins) if (pl.cueSession) return pl.cueSession(cueId);
+    return null;
+  };
+  const pusher = new CuePusher({ sender, devices, prefs: cuePrefs, clock: Date.now, log, liveSession, cueSession });
   // A wall-clock time as the hub's clock shows it (the demo clock runs in its own day).
   const hubTime = (wallMs: number) => new Date(hub.clock() + (wallMs - Date.now())).toISOString();
   log("push.sender", sender ? { on: true, server: sender.url.startsWith("https://api.") ? sender.url : "APNS_URL", devices: devices.all().length } : { on: false, why: "off" in apns ? apns.off : "" });
@@ -722,7 +726,11 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       }
     }
     hub.dispose();
+    // One hub per state folder: once closed, an APNs answer still on its way changes nothing on disk.
+    pusher.close();
     sender?.close();
+    devices.close();
+    cuePrefs.close();
     setup.stop();
     for (const r of sse) r.end();
     sse.clear();

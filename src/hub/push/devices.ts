@@ -88,6 +88,7 @@ export class DeviceLimitError extends Error {
 export class DeviceBook {
   private list: Device[];
   private write: StoreWrite;
+  private closed = false;
   constructor(private stateDir: string | null, o: StoreOptions = {}) {
     this.write = o.write ?? ((path, data) => writeJsonAtomic(path, data));
     const f = stateDir ? readStore(join(stateDir, DEVICES_FILE), o.log ?? noLog) : {};
@@ -146,7 +147,13 @@ export class DeviceBook {
     return true;
   }
 
+  /** The hub closed: nothing more is written (a later start owns the file). */
+  close() {
+    this.closed = true;
+  }
+
   private commit(next: Device[]) {
+    if (this.closed) throw new Error("the device list is closed");
     if (this.stateDir) this.write(join(this.stateDir, DEVICES_FILE), { devices: next });
     this.list = next;
   }
@@ -160,6 +167,7 @@ export interface CuePrefs {
 export class CuePrefsBook {
   prefs: CuePrefs;
   private write: StoreWrite;
+  private closed = false;
   constructor(private stateDir: string | null, o: StoreOptions = {}) {
     this.write = o.write ?? ((path, data) => writeJsonAtomic(path, data));
     const f = stateDir ? readStore(join(stateDir, CUE_PREFS_FILE), o.log ?? noLog) : {};
@@ -192,7 +200,13 @@ export class CuePrefsBook {
     return { ...tracks };
   }
 
+  /** The hub closed: nothing more is written (a later start owns the file). */
+  close() {
+    this.closed = true;
+  }
+
   private commit(next: CuePrefs) {
+    if (this.closed) throw new Error("the cue switches are closed");
     if (this.stateDir) this.write(join(this.stateDir, CUE_PREFS_FILE), next);
     this.prefs = next;
   }

@@ -6,8 +6,8 @@
 // (masked like any screen), its track and the cue id; never transcript text, other speakers' words
 // or Bee ids. An answer of 410 (Unregistered) removes that device; any other failure keeps it.
 import { maskOut } from "../mask.js";
-import type { ApnsResult, ApnsSender } from "./apns.js";
-import { MAX_DEVICES, type CuePrefsBook, type DeviceBook, type Track } from "./devices.js";
+import { isExpiredToken, type ApnsResult, type ApnsSender } from "./apns.js";
+import { MAX_DEVICES, type CuePrefsBook, type Device, type DeviceBook, type Track } from "./devices.js";
 
 export const CUE_PUSH_TTL_S = 600; // a cue older than 10 minutes is no use on a wrist
 
@@ -20,26 +20,27 @@ export const pushText = (text: string) => (text.startsWith(BEE_TODO_PREFIX) ? te
 export const trackOf = (rule: string): Track => (rule.startsWith("fr-") ? "fr" : "en");
 
 /**
- * At most this many APNs requests are open at once. It equals the device limit, so every device's
- * first request for a cue starts at once: a slow or stalled device never holds another back, and
- * each request goes out well inside the 10-second cue deadline. The rest (retries, a second cue
- * while the first is still out) wait their turn.
+ * At most this many APNs requests are open at once: twice the device limit, so the first requests
+ * of two overlapping cues all start at once. First requests go ahead of retries, and a retry holds
+ * no slot while it waits; so a slow or stalled device never holds another back past the 10-second
+ * cue deadline (a request Apple does not answer is cancelled after 8 s).
  */
-export const PUSH_CONCURRENCY = MAX_DEVICES;
+export const PUSH_CONCURRENCY = 2 * MAX_DEVICES;
 /** At most this many sends wait for a turn; beyond it a send is dropped and logged. */
 export const PUSH_QUEUE_MAX = 100;
 
 export type LiveSession = { id: number; since: number } | null;
 
 export interface PushOptions {
-  sender: Pick<ApnsSender, "send"> | null; // null: pushes are off (no APNs key set)
+  sender: Pick<ApnsSender, "attempt" | "renewAfterExpired"> | null; // null: pushes are off (no APNs key set)
   devices: DeviceBook;
   prefs: CuePrefsBook;
   clock: () => number; // wall clock for the pause (Date.now; a demo hub's clock restarts with it)
   log: (event: string, data?: Record<string, unknown>) => void;
-  // The live coaching session now, null while off (the hub passes the live plugin's). Default: one
-  // session that is always on.
+  // The live coaching session now, null while off, and the session a cue was decided in (the hub
+  // passes the live plugin's). Default: one session that is always on.
   liveSession?: () => LiveSession;
+  cueSession?: (cueId: string) => number | null;
   concurrency?: number; // tests; default PUSH_CONCURRENCY
 }
 
@@ -47,12 +48,15 @@ export interface CueToPush {
   id: string;
   rule: string;
   text: string;
-  decidedAt: number; // hub clock: when the engine decided the cue (nudge.hops.detectedAt)
+  decidedAt?: number; // hub clock: when the engine decided the cue (logs only)
 }
+
+type Priority = "first" | "retry";
 
 export class CuePusher {
   private active = 0;
-  private waiting: (() => void)[] = [];
+  private queues: Record<Priority, (() => void)[]> = { first: [], retry: [] };
+  private closed = false;
   constructor(private o: PushOptions) {}
 
   private session(): LiveSession {
@@ -63,18 +67,25 @@ export class CuePusher {
     return this.o.sender ? `on (${this.o.devices.all().length} device(s))` : "off";
   }
 
-  /** Sends now, or once a slot frees up; false when the queue is full. */
-  private async slot<T>(f: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
+  /** After this nothing is sent and nothing is written: an answer that arrives later is ignored. */
+  close() {
+    this.closed = true;
+    for (const q of Object.values(this.queues)) q.splice(0).forEach((go) => go());
+  }
+
+  /** Runs one request now, or once a slot frees up (first requests before retries); false when the queue is full. */
+  private async slot<T>(p: Priority, f: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
     if (this.active >= (this.o.concurrency ?? PUSH_CONCURRENCY)) {
-      if (this.waiting.length >= PUSH_QUEUE_MAX) return { ran: false };
-      await new Promise<void>((ok) => this.waiting.push(ok));
+      if (this.queues.first.length + this.queues.retry.length >= PUSH_QUEUE_MAX) return { ran: false };
+      await new Promise<void>((ok) => this.queues[p].push(ok));
+      if (this.closed) return { ran: false };
     }
     this.active++;
     try {
       return { ran: true, value: await f() };
     } finally {
       this.active--;
-      this.waiting.shift()?.();
+      (this.queues.first.shift() ?? this.queues.retry.shift())?.();
     }
   }
 
@@ -83,45 +94,63 @@ export class CuePusher {
     const { sender, devices, prefs } = this.o;
     const track = trackOf(n.rule);
     const targets = devices.all().map((d) => d.id);
-    if (!sender || targets.length === 0) return;
+    if (this.closed || !sender || targets.length === 0) return;
     if (prefs.paused(this.o.clock())) return void this.o.log("push.held", { cueId: n.id, track, why: "paused" });
     if (!prefs.prefs.tracks[track]) return void this.o.log("push.held", { cueId: n.id, track, why: "track-off" });
-    // A cue belongs to the live coaching session it was decided in: off (or off and on again) since
-    // then, it is not pushed, now or later.
+    // A cue belongs to the live coaching session it was decided in: off since then (expired, or
+    // off and on again), it is not pushed, now or later.
     const live = this.session();
-    if (!live || n.decidedAt < live.since) return void this.o.log("push.held", { cueId: n.id, track, why: "live-off" });
+    const decidedIn = this.o.cueSession ? this.o.cueSession(n.id) : live?.id ?? null;
+    if (!live || decidedIn !== live.id) return void this.o.log("push.held", { cueId: n.id, track, why: "live-off" });
     const sameSession = () => this.session()?.id === live.id;
     const payload = { aps: { alert: { body: maskOut(pushText(n.text), "screen") }, sound: "default" }, track, cueId: n.id };
     const expirationS = Math.floor(Date.now() / 1000) + CUE_PUSH_TTL_S;
-    await Promise.all(
-      targets.map(async (id) => {
-        const out = await this.slot(async (): Promise<{ r: ApnsResult; rev: number } | null> => {
-          // The device as registered when its turn comes: gone, paused, switched off or live coaching
-          // off by then, nothing goes out. Asked again before a retry.
-          const d = devices.get(id);
-          if (!d) return null;
-          const wanted = () => devices.deliverable(d.id, d.token, d.platform) && prefs.allows(track, this.o.clock()) && sameSession();
-          if (!wanted()) return { r: { status: 0, reason: "not_wanted" }, rev: d.rev };
-          try {
-            return { r: await sender.send({ token: d.token, platform: d.platform, payload, expirationS }, wanted), rev: d.rev };
-          } catch (err) {
-            return { r: { status: 0, reason: String((err as Error)?.message ?? err).slice(0, 60) }, rev: d.rev };
-          }
-        });
-        if (!out.ran) return void this.o.log("push.dropped", { cueId: n.id, track, device: id, why: "queue-full" });
-        if (!out.value) return;
-        const { r, rev } = out.value;
-        if (r.status === 200) return void this.o.log("push.sent", { cueId: n.id, track, device: id });
-        if (r.reason === "not_wanted") return void this.o.log("push.held", { cueId: n.id, track, device: id, why: "changed-while-sending" });
-        this.o.log("push.failed", { cueId: n.id, track, device: id, status: r.status, reason: r.reason });
-        if (r.status !== 410) return;
-        // Only the registration this push went to: one made again since then stays.
+    await Promise.all(targets.map((id) => this.deliver(n.id, track, id, payload, expirationS, sameSession)));
+  }
+
+  private async deliver(cueId: string, track: Track, id: string, payload: Record<string, unknown>, expirationS: number, sameSession: () => boolean) {
+    const { sender, devices, prefs } = this.o;
+    if (!sender) return;
+    // The registration each request goes to, as it is when the request starts (a 410 removes only that one).
+    let sentTo: Device | null = null;
+    const wanted = () => {
+      if (this.closed) return false;
+      const d = devices.get(id);
+      if (!d || !devices.deliverable(d.id, d.token, d.platform) || !prefs.allows(track, this.o.clock()) || !sameSession()) return false;
+      sentTo = d;
+      return true;
+    };
+    const once = (p: Priority) =>
+      this.slot(p, async () => {
+        // Asked just before each request: the device gone, cues paused or switched off, live
+        // coaching off or the hub closed while this send waited, nothing goes out.
+        if (!wanted()) return null;
+        const d = sentTo!;
         try {
-          if (devices.remove(id, rev)) this.o.log("push.device-removed", { device: id, reason: r.reason });
+          return await sender.attempt({ token: d.token, platform: d.platform, payload, expirationS });
         } catch (err) {
-          this.o.log("push.device-remove-failed", { device: id, error: (err as NodeJS.ErrnoException).code ?? "write_failed" });
+          return { result: { status: 0, reason: String((err as Error)?.message ?? err).slice(0, 60) } as ApnsResult, jwt: "" };
         }
-      }),
-    );
+      });
+    let out = await once("first");
+    if (out.ran && out.value && isExpiredToken(out.value.result)) {
+      // A token Apple calls expired is made again once (shared with every request it refused), and
+      // the retry waits for a slot behind any first request.
+      sender.renewAfterExpired(out.value.jwt);
+      out = await once("retry");
+    }
+    if (this.closed) return;
+    if (!out.ran) return void this.o.log("push.dropped", { cueId, track, device: id, why: "queue-full" });
+    if (!out.value) return void this.o.log("push.held", { cueId, track, device: id, why: "changed-while-sending" });
+    const r = out.value.result;
+    if (r.status === 200) return void this.o.log("push.sent", { cueId, track, device: id });
+    this.o.log("push.failed", { cueId, track, device: id, status: r.status, reason: r.reason });
+    if (r.status !== 410 || !sentTo) return;
+    // Only the registration this request went to: one made again since then stays.
+    try {
+      if (devices.remove(id, (sentTo as Device).rev)) this.o.log("push.device-removed", { device: id, reason: r.reason });
+    } catch (err) {
+      this.o.log("push.device-remove-failed", { device: id, error: (err as NodeJS.ErrnoException).code ?? "write_failed" });
+    }
   }
 }

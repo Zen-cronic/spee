@@ -60,6 +60,8 @@ export interface ApnsResult {
   reason: string | null; // Apple's reason, e.g. "Unregistered", "BadDeviceToken"
 }
 
+export const isExpiredToken = (r: ApnsResult) => r.status === 403 && r.reason === "ExpiredProviderToken";
+
 export interface ApnsRequest {
   token: string; // the device token (hex)
   platform: "ios" | "watchos";
@@ -70,6 +72,7 @@ export interface ApnsRequest {
 export class ApnsSender {
   private jwt: { token: string; madeAt: number } | null = null;
   private session: ClientHttp2Session | null = null;
+  private closed = false;
   private timeoutMs: number;
   constructor(private c: ApnsConfig, o: { timeoutMs?: number } = {}) {
     this.timeoutMs = o.timeoutMs ?? SEND_TIMEOUT_MS;
@@ -79,11 +82,20 @@ export class ApnsSender {
     return this.c.url;
   }
 
-  private providerToken(force = false): string {
+  private providerToken(): string {
     const now = Date.now();
     // Renew when old, and when the clock moved backwards (a reset clock must not keep a token forever).
-    if (force || !this.jwt || now - this.jwt.madeAt >= JWT_RENEW_MS || now < this.jwt.madeAt) this.jwt = { token: makeProviderToken(this.c, now), madeAt: now };
+    if (!this.jwt || now - this.jwt.madeAt >= JWT_RENEW_MS || now < this.jwt.madeAt) this.jwt = { token: makeProviderToken(this.c, now), madeAt: now };
     return this.jwt.token;
+  }
+
+  /**
+   * Apple refused `rejected` as expired: make a new token, unless another request already did. So
+   * any number of requests refused for the same token share one new one (Apple throttles a server
+   * that makes them too often).
+   */
+  renewAfterExpired(rejected: string) {
+    if (this.jwt?.token === rejected) this.jwt = null;
   }
 
   private connection(): ClientHttp2Session {
@@ -104,13 +116,21 @@ export class ApnsSender {
    * or cues paused or switched off, while the first request was waiting for Apple.
    */
   async send(r: ApnsRequest, stillWanted: () => boolean = () => true): Promise<ApnsResult> {
-    const first = await this.once(r, false);
+    const first = await this.attempt(r);
     // A token Apple calls expired is made again once (a clock jump, a sleep).
-    if (first.status === 403 && first.reason === "ExpiredProviderToken") return stillWanted() ? this.once(r, true) : { status: 0, reason: "not_wanted" };
-    return first;
+    if (!isExpiredToken(first.result)) return first.result;
+    this.renewAfterExpired(first.jwt);
+    return stillWanted() ? (await this.attempt(r)).result : { status: 0, reason: "not_wanted" };
   }
 
-  private once(r: ApnsRequest, freshToken: boolean): Promise<ApnsResult> {
+  /** One request, with the provider token it carried (to renew it if Apple calls it expired). */
+  async attempt(r: ApnsRequest): Promise<{ result: ApnsResult; jwt: string }> {
+    if (this.closed) return { result: { status: 0, reason: "closed" }, jwt: "" };
+    const jwt = this.providerToken();
+    return { result: await this.once(r, jwt), jwt };
+  }
+
+  private once(r: ApnsRequest, jwt: string): Promise<ApnsResult> {
     return new Promise((resolve) => {
       let done = false;
       let stream: ClientHttp2Stream | null = null;
@@ -135,7 +155,7 @@ export class ApnsSender {
         stream = this.connection().request({
           [constants.HTTP2_HEADER_METHOD]: "POST",
           [constants.HTTP2_HEADER_PATH]: `/3/device/${r.token}`,
-          authorization: `bearer ${this.providerToken(freshToken)}`,
+          authorization: `bearer ${jwt}`,
           "apns-topic": this.c.topics[r.platform],
           "apns-push-type": "alert",
           "apns-priority": "10",
@@ -166,11 +186,14 @@ export class ApnsSender {
         finish({ status, reason });
       });
       s.on("error", (err: NodeJS.ErrnoException) => finish({ status, reason: err.code ?? "stream_error" }));
+      s.on("close", () => finish({ status: this.closed ? 0 : status, reason: this.closed ? "closed" : "stream_closed" })); // a no-op after "end"
     });
   }
 
+  /** Stops for good: open requests are cancelled, and no request starts after this. */
   close() {
-    this.session?.close();
+    this.closed = true;
+    this.session?.destroy();
     this.session = null;
   }
 }

@@ -55,6 +55,7 @@ export interface HubPlugin {
   onApp?(room: Room, msg: AppMsg, from: PeerInfo, ctx: PluginCtx): IntentResult | undefined;
   describe?(): Omit<PluginInfo, "name" | "prefixes">;
   liveSession?(): { id: number; since: number } | null; // the live plugin: the live coaching session now, null while off (cue pushes check it at send time)
+  cueSession?(cueId: string): number | null; // the live plugin: the session a cue was decided in
   stop?(): void;
 }
 

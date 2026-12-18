@@ -140,7 +140,7 @@ describe("review: a request Apple never answers is cancelled", () => {
 });
 
 describe("review: a cue's fan-out is bounded", () => {
-  it(`at most ${PUSH_CONCURRENCY} sends are open at once, and every device is still sent to`, async () => {
+  it("at most the concurrency limit is open at once, and every device is still sent to", async () => {
     const devices = new DeviceBook(null);
     const prefs = new CuePrefsBook(null);
     for (let i = 0; i < 20; i++) devices.add(i % 2 ? "ios" : "watchos", hexToken());
@@ -148,25 +148,28 @@ describe("review: a cue's fan-out is bounded", () => {
     let most = 0;
     let sent = 0;
     const release: (() => void)[] = [];
+    const limit = 4;
     const sender = {
-      send: async () => {
+      attempt: async () => {
         open++;
         most = Math.max(most, open);
         await new Promise<void>((ok) => release.push(ok));
         open--;
         sent++;
-        return { status: 200, reason: null };
+        return { result: { status: 200, reason: null }, jwt: "" };
       },
+      renewAfterExpired: () => undefined,
     };
-    const pusher = new CuePusher({ sender, devices, prefs, clock: Date.now, log: quiet });
+    const pusher = new CuePusher({ sender, devices, prefs, clock: Date.now, log: quiet, concurrency: limit });
     const done = pusher.cue(cue);
     while (sent < 20) {
       await sleep(5);
-      expect(open).toBeLessThanOrEqual(PUSH_CONCURRENCY);
+      expect(open).toBeLessThanOrEqual(limit);
       release.splice(0).forEach((f) => f());
     }
     await done;
-    expect(most).toBe(PUSH_CONCURRENCY);
+    expect(most).toBe(limit);
+    expect(PUSH_CONCURRENCY).toBeGreaterThanOrEqual(20);
     expect(sent).toBe(20);
   });
 });

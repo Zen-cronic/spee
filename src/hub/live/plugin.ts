@@ -218,6 +218,9 @@ export function createLivePlugin(opts: LivePluginOptions = {}): HubPlugin {
     liveSession() {
       return engine ? engine.liveSession() : null;
     },
+    cueSession(cueId: string) {
+      return engine ? engine.cueSession(cueId) : null;
+    },
     describe() {
       const w = wrist?.status();
       return {
