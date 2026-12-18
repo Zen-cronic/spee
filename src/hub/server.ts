@@ -40,11 +40,10 @@ import { DisplayBook } from "./display.js";
 import { frenchReport, FrenchSettingMarks, hideNumbers, isFrenchSetting, parseClassSlot } from "./frenchStats.js";
 import { loadPrereg } from "./stats.js";
 import { LessonsBook } from "../lessons/hub.js";
-import { localDate } from "../real/deck.js";
 import { apnsConfigFromEnv, ApnsSender } from "./push/apns.js";
 import { CuePrefsBook, DeviceBook, DeviceLimitError, parseDeviceBody, parsePauseBody, parseTracksBody } from "./push/devices.js";
 import { CuePusher } from "./push/pusher.js";
-import { watchToday } from "./push/today.js";
+import { attemptsOnDay, watchToday } from "./push/today.js";
 
 export { CONTRACT_VERSION };
 export const DEFAULT_PORT = 8791; // Rack Board uses 8792, the bridge example 8800
@@ -676,9 +675,11 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
       }
       case "GET /api/watch/today": {
         const today = hub.today();
-        const attemptsToday = hub.attempts.filter((a) => localDate(a.createdAt, hub.tz) === today);
+        const attemptsToday = attemptsOnDay(hub.attempts, today, hub.tz);
         const cards = hub.practiceDeck().cards.map((c) => hub.view(c));
-        return send(res, 200, watchToday({ cards, lessonDrills: lessons.todayDrills(), attemptsToday }));
+        // A lesson drill is offered only when the practice deck would offer its card (COACH_DECK_SETTING).
+        const lessonDrills = lessons.todayDrills().filter((l) => hub.practiceKeeps({ session: l.session }));
+        return send(res, 200, watchToday({ cards, lessonDrills, attemptsToday }));
       }
       case "GET /api/events/recent":
         return send(res, 200, { events: hub.recent });

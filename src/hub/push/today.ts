@@ -4,6 +4,7 @@
 // no other speaker's words. Bee grades the attempt on its next sync, as everywhere in Spee; the
 // status says where that stands.
 import type { Attempt } from "../contract.js";
+import { localDate } from "../../real/deck.js";
 import type { Track } from "./devices.js";
 
 export const TODAY_PER_TRACK = 6;
@@ -22,6 +23,11 @@ export interface TodayCard {
   lang: string;
   resay: string;
   dueNow: boolean;
+}
+
+/** The attempts made on the local day `today` (YYYY-MM-DD in `tz`). */
+export function attemptsOnDay(attempts: Attempt[], today: string, tz?: string): Attempt[] {
+  return attempts.filter((a) => localDate(a.createdAt, tz) === today);
 }
 
 /** The status of a card from its latest attempt made today, or "due" when there is none. */

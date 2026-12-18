@@ -75,12 +75,12 @@ export class LessonsBook {
   }
 
   /** Today's lesson drills (the French line to say), latest at the top: the Watch's Today list. */
-  todayDrills(): { cardId: string; drill: string }[] {
+  todayDrills(): { cardId: string; drill: string; session: string }[] {
     const today = localDate(this.o.clock(), this.tz);
     return this.packets()
       .packets.filter((p) => p.date === today)
       .sort(newestFirst)
-      .map((p) => ({ cardId: `${CARD_PREFIX}${p.key}`, drill: p.drill }));
+      .map((p) => ({ cardId: `${CARD_PREFIX}${p.key}`, drill: p.drill, session: p.session }));
   }
 
   settingsView(hideNumbers: boolean): LessonSettingsResponse {

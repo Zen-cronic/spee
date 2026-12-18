@@ -319,8 +319,12 @@ export class CoachHub extends EventEmitter {
   // The cards offered for practice: the whole deck, or the ones a filter keeps (COACH_DECK_SETTING,
   // set by the live plugin from each card's source conversation setting). Practice only: an attempt
   // still grades and moves its card in the whole deck, and the stats and the transfer never read it.
-  private deckFilter: ((c: HubCard) => boolean) | null = null;
-  setDeckFilter(f: ((c: HubCard) => boolean) | null) {
+  private deckFilter: ((c: Pick<HubCard, "session">) => boolean) | null = null;
+  /** True when the practice deck offers a card from this conversation (COACH_DECK_SETTING). */
+  practiceKeeps(c: Pick<HubCard, "session">): boolean {
+    return !this.deckFilter || this.deckFilter(c);
+  }
+  setDeckFilter(f: ((c: Pick<HubCard, "session">) => boolean) | null) {
     this.deckFilter = f;
   }
   practiceDeck(): HubDeck {
