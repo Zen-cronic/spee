@@ -72,6 +72,9 @@ export interface ApnsRequest {
 export class ApnsSender {
   private jwt: { token: string; madeAt: number } | null = null;
   private session: ClientHttp2Session | null = null;
+  // Every connection still open: the current one, and any draining after a GOAWAY until its last
+  // request ends. Closing the sender cancels the requests on all of them.
+  private sessions = new Set<ClientHttp2Session>();
   private closed = false;
   private timeoutMs: number;
   constructor(private c: ApnsConfig, o: { timeoutMs?: number } = {}) {
@@ -104,10 +107,12 @@ export class ApnsSender {
     s.on("error", () => undefined); // each request reports its own failure
     s.on("goaway", () => s.close());
     s.on("close", () => {
+      this.sessions.delete(s);
       if (this.session === s) this.session = null;
     });
     s.unref();
     this.session = s;
+    this.sessions.add(s);
     return s;
   }
 
@@ -193,7 +198,8 @@ export class ApnsSender {
   /** Stops for good: open requests are cancelled, and no request starts after this. */
   close() {
     this.closed = true;
-    this.session?.destroy();
+    for (const s of this.sessions) s.destroy();
+    this.sessions.clear();
     this.session = null;
   }
 }
