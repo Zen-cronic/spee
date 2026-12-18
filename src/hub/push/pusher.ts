@@ -21,8 +21,9 @@ export const trackOf = (rule: string): Track => (rule.startsWith("fr-") ? "fr" :
 
 /**
  * At most this many APNs requests are open at once: twice the device limit, so the first requests
- * of two overlapping cues all start at once. First requests go ahead of retries, and a retry holds
- * no slot while it waits; so a slow or stalled device never holds another back past the 10-second
+ * of two overlapping cues all start at once. A slot that frees up goes straight to the next waiting
+ * request (first requests ahead of retries), so the limit holds when many answers come at once. A
+ * retry holds no slot while it waits; so a slow or stalled device never holds another back past the 10-second
  * cue deadline (a request Apple does not answer is cancelled after 8 s).
  */
 export const PUSH_CONCURRENCY = 2 * MAX_DEVICES;
@@ -55,7 +56,8 @@ type Priority = "first" | "retry";
 
 export class CuePusher {
   private active = 0;
-  private queues: Record<Priority, (() => void)[]> = { first: [], retry: [] };
+  // Waiting requests. Each is woken with true when a slot is handed to it, false at close.
+  private queues: Record<Priority, ((handed: boolean) => void)[]> = { first: [], retry: [] };
   private closed = false;
   constructor(private o: PushOptions) {}
 
@@ -70,23 +72,33 @@ export class CuePusher {
   /** After this nothing is sent and nothing is written: an answer that arrives later is ignored. */
   close() {
     this.closed = true;
-    for (const q of Object.values(this.queues)) q.splice(0).forEach((go) => go());
+    for (const q of Object.values(this.queues)) q.splice(0).forEach((go) => go(false));
   }
 
   /** Runs one request now, or once a slot frees up (first requests before retries); false when the queue is full. */
   private async slot<T>(p: Priority, f: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
     if (this.active >= (this.o.concurrency ?? PUSH_CONCURRENCY)) {
       if (this.queues.first.length + this.queues.retry.length >= PUSH_QUEUE_MAX) return { ran: false };
-      await new Promise<void>((ok) => this.queues[p].push(ok));
-      if (this.closed) return { ran: false };
-    }
-    this.active++;
+      // A slot handed over stays counted in `active`: nothing can take it in between.
+      const handed = await new Promise<boolean>((ok) => this.queues[p].push(ok));
+      if (!handed) return { ran: false };
+      if (this.closed) {
+        this.release();
+        return { ran: false };
+      }
+    } else this.active++;
     try {
       return { ran: true, value: await f() };
     } finally {
-      this.active--;
-      (this.queues.first.shift() ?? this.queues.retry.shift())?.();
+      this.release();
     }
+  }
+
+  /** A slot frees up: it goes straight to the next waiting request (first requests ahead of retries). */
+  private release() {
+    const next = this.closed ? undefined : (this.queues.first.shift() ?? this.queues.retry.shift());
+    if (next) next(true);
+    else this.active--;
   }
 
   /** A decided cue. Resolves once every device has answered (tests and logs; callers need not wait). */
@@ -116,7 +128,11 @@ export class CuePusher {
     const wanted = () => {
       if (this.closed) return false;
       const d = devices.get(id);
-      if (!d || !devices.deliverable(d.id, d.token, d.platform) || !prefs.allows(track, this.o.clock()) || !sameSession()) return false;
+      if (!d || !prefs.allows(track, this.o.clock()) || !sameSession()) return false;
+      // A retry goes only to the registration the first request went to: the same token and
+      // platform (registering again unchanged keeps it; a new platform or token ends it).
+      const first: Device | null = sentTo;
+      if (first && !devices.deliverable(id, first.token, first.platform)) return false;
       sentTo = d;
       return true;
     };
@@ -126,19 +142,20 @@ export class CuePusher {
         // coaching off or the hub closed while this send waited, nothing goes out.
         if (!wanted()) return null;
         const d = sentTo!;
+        let out: { result: ApnsResult; jwt: string };
         try {
-          return await sender.attempt({ token: d.token, platform: d.platform, payload, expirationS });
+          out = await sender.attempt({ token: d.token, platform: d.platform, payload, expirationS });
         } catch (err) {
-          return { result: { status: 0, reason: String((err as Error)?.message ?? err).slice(0, 60) } as ApnsResult, jwt: "" };
+          out = { result: { status: 0, reason: String((err as Error)?.message ?? err).slice(0, 60) } as ApnsResult, jwt: "" };
         }
+        // A token Apple calls expired is dropped before this slot goes to the next request, so no
+        // waiting request is sent with it (made again once, shared with every request it refused).
+        if (!this.closed && isExpiredToken(out.result)) sender.renewAfterExpired(out.jwt);
+        return out;
       });
     let out = await once("first");
-    if (out.ran && out.value && isExpiredToken(out.value.result)) {
-      // A token Apple calls expired is made again once (shared with every request it refused), and
-      // the retry waits for a slot behind any first request.
-      sender.renewAfterExpired(out.value.jwt);
-      out = await once("retry");
-    }
+    // The retry waits for a slot behind any first request.
+    if (out.ran && out.value && isExpiredToken(out.value.result)) out = await once("retry");
     if (this.closed) return;
     if (!out.ran) return void this.o.log("push.dropped", { cueId, track, device: id, why: "queue-full" });
     if (!out.value) return void this.o.log("push.held", { cueId, track, device: id, why: "changed-while-sending" });
