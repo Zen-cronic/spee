@@ -17,7 +17,7 @@
 import { join } from "node:path";
 import { readJsonSafe, writeJsonAtomic } from "../atomic.js";
 import type { BeeConversationEvent, BeeLine } from "../bee.js";
-import type { CoachNow, ConversationEnded, FrenchRecap, LiveMode, LiveModeRequest, LiveModeResponse, LiveState, Nudge, NudgeSkipped, Recap, SequencedTopic } from "../contract.js";
+import type { CoachNow, ConversationEnded, FrenchRecap, LiveModeRequest, LiveModeResponse, LiveState, Nudge, NudgeSkipped, Recap, SequencedTopic } from "../contract.js";
 import type { CoachHub } from "../core.js";
 import { localDate } from "../../real/deck.js";
 import { habitNameOf, PER_100_GLOSS } from "../habitNames.js";
@@ -99,10 +99,9 @@ export class LiveEngine {
     this.baseline = computeBaseline(o.hub, { wpm: o.baselineWpm, synthetic: o.demo });
     this.baselineAt = o.hub.clock();
     if (o.loadState && o.stateDir) this.load();
-    this.noteMode(this.policy.mode(this.now()));
     o.wrist.onCircuitOpen = () => {
       const m = this.policy.turnOff("wrist-down", this.now());
-      if (m) this.noteMode(m), this.publish("live.mode", { mode: m });
+      if (m) this.publish("live.mode", { mode: m });
     };
   }
 
@@ -196,10 +195,11 @@ export class LiveEngine {
   // Mode
 
   setMode(req: LiveModeRequest): LiveModeResponse {
-    // A session that ran out ends first, so turning it on again starts a new one (its held cues stay held).
-    this.checkExpiry();
-    const mode = this.policy.set(req, this.now());
-    this.noteMode(mode);
+    // One timestamp: a session that ran out by now ends first, so turning it on again starts a new
+    // one (its held cues stay held).
+    const now = this.now();
+    this.checkExpiry(now);
+    const mode = this.policy.set(req, now);
     if (this.expiryTimer) clearTimeout(this.expiryTimer);
     this.expiryTimer = null;
     if (mode.enabled && mode.expiresAt != null) {
@@ -211,10 +211,9 @@ export class LiveEngine {
     return { mode, narration: modeNarration(mode, this.o.hub.tz) };
   }
 
-  private checkExpiry() {
-    const m = this.policy.expireIfDue(this.now());
+  private checkExpiry(now = this.now()) {
+    const m = this.policy.expireIfDue(now);
     if (m) {
-      this.noteMode(m);
       this.publish("live.mode", { mode: m });
       this.log("live.mode", { enabled: false, reason: "expired" });
     }
@@ -317,8 +316,8 @@ export class LiveEngine {
   private act(w: ConversationWindow, e: RuleEvidence, a: Analysis, line: WinLine) {
     w.consume(e.rule, a);
     // A rule that fires after the mode's end but before its timer ran: turn it off and say so now.
-    this.checkExpiry();
     const now = this.now();
+    this.checkExpiry(now);
     const first = Math.min(...[...w.lines.values()].map((x) => x.ctStart));
     const d = this.policy.decide({ rule: e.rule, now, conversationMs: line.ctEnd - first, drillActive: this.o.hub.drillActive(DRILL_RECENT_MS * this.o.pace), wristDownUntil: this.o.wrist.circuitOpenUntil() });
     const evidence = { rule: e.rule, value: e.value, threshold: e.threshold, unit: e.unit, over: e.over, windowMs: e.windowMs, expected: e.expected };
@@ -333,7 +332,8 @@ export class LiveEngine {
       return;
     }
     this.policy.recordSent(e.rule, now);
-    const sessionId = this.liveSession()?.id ?? null;
+    // The session this cue was decided in, at the same timestamp the policy just decided with.
+    const sessionId = this.policy.liveSession(now)?.id ?? null;
     w.nudges.sent++;
     const id = newId("ndg", now);
     this.noteCueSession(id, sessionId);
@@ -507,12 +507,11 @@ export class LiveEngine {
    * decided in, so a cue decided before an off and on again is never pushed.
    */
   liveSession(): { id: number; since: number } | null {
-    this.checkExpiry();
-    this.noteMode(this.policy.mode(this.now()));
-    return this.session.on ? { id: this.session.id, since: this.session.since } : null;
+    const now = this.now();
+    this.checkExpiry(now);
+    return this.policy.liveSession(now);
   }
 
-  private session = { on: false, id: 0, since: 0 };
   // The session each recent cue was decided in (cue pushes compare it with the session now).
   private cueSessions = new Map<string, number | null>();
   private noteCueSession(cueId: string, sessionId: number | null) {
@@ -522,10 +521,6 @@ export class LiveEngine {
   /** The live coaching session a cue was decided in, or null (unknown, or decided while off). */
   cueSession(cueId: string): number | null {
     return this.cueSessions.get(cueId) ?? null;
-  }
-  private noteMode(m: LiveMode) {
-    if (m.enabled && !this.session.on) this.session = { on: true, id: this.session.id + 1, since: m.since ?? this.now() };
-    else if (!m.enabled && this.session.on) this.session = { ...this.session, on: false };
   }
 
   state(): LiveState {

@@ -59,6 +59,10 @@ export function inQuietHours(ms: number, q: { startHour: number; endHour: number
 
 export class LivePolicy {
   private enabled = false;
+  // The live coaching session: a new one each time live coaching goes from off to on, counted here
+  // where every transition happens (set, turnOff, expiry inside decide), against one timestamp each.
+  private sessionId = 0;
+  private sessionSince = 0;
   private since: number | null = null;
   private expiresAt: number | null = null;
   private changedAt: number | null = null;
@@ -122,8 +126,14 @@ export class LivePolicy {
   set(req: LiveModeRequest, now: number): LiveMode {
     const by = req.by ?? "http";
     if (req.rules) for (const [k, v] of Object.entries(req.rules)) if (k in this.rules && typeof v === "boolean") this.rules[k as NudgeRule] = v;
+    // A mode that ran out by `now` ends first, so turning it on again at `now` starts a new session.
+    this.expireIfDue(now);
     if (req.enabled) {
       const minutes = req.minutes ?? MODE_DEFAULT_MINUTES;
+      if (!this.enabled) {
+        this.sessionId++;
+        this.sessionSince = now;
+      }
       this.enabled = true;
       this.since = now;
       this.expiresAt = now + minutes * 60_000;
@@ -147,6 +157,12 @@ export class LivePolicy {
     this.changedAt = now;
     this.by = "auto";
     return this.mode(now);
+  }
+
+  /** The live coaching session at `now` (expiring the mode first when it ran out), or null while off. */
+  liveSession(now: number): { id: number; since: number } | null {
+    this.expireIfDue(now);
+    return this.enabled ? { id: this.sessionId, since: this.sessionSince } : null;
   }
 
   expireIfDue(now: number): LiveMode | null {
