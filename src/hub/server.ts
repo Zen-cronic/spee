@@ -197,6 +197,8 @@ async function startWithSetup(opts: HubServerOptions, setup: Setup, log: (event:
   const extraLanHosts = opts.extraLanHosts ?? [];
   const trustLan = opts.trustLan ?? process.env.HUB_TRUST_LAN === "1";
   const plugins = opts.plugins ?? createPlugins();
+  // A cue decided while cues are paused is dropped for good, even when its Bee to-do finishes later.
+  for (const pl of plugins) pl.onCueDecided?.((id) => pusher.decided(id));
   let listeningPort = 0;
   const lanHosts = () => {
     const me = hostname().toLowerCase();

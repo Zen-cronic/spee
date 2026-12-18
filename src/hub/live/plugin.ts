@@ -73,6 +73,7 @@ async function bedrockPhrase(): Promise<PhraseFn> {
 
 export function createLivePlugin(opts: LivePluginOptions = {}): HubPlugin {
   let engine: LiveEngine | null = null;
+  const decidedListeners: ((cueId: string) => void)[] = [];
   let book: SettingsBook | null = null;
   let principles: Principles | null = null;
   // A recap as served: its setting is the wearer's choice when there is one.
@@ -122,6 +123,7 @@ export function createLivePlugin(opts: LivePluginOptions = {}): HubPlugin {
         settings: { tagConversation: (c) => b.tagConversation(c), baselineFor: (s) => b.baselineFor(s), tagRecap: (r) => b.tagRecap(r), onStarted: () => void b.refreshCalendar() },
         // The usual French: the class schedule (COACH_FR_CLASS) and the wearer's marks (POST /api/french/setting), read at each conversation's start.
         french: { classSlot: parseClassSlot(process.env.COACH_FR_CLASS), marks: () => new FrenchSettingMarks(ctx.stateDir ?? null).marks },
+        onCueDecided: (id) => decidedListeners.forEach((l) => l(id)),
       });
       engine = e;
       if (wantLlm) void bedrockPhrase().then((p) => e.setPhrase(p), (err) => ctx.log("live.llm.unavailable", { error: (err as Error).message }));
@@ -220,6 +222,9 @@ export function createLivePlugin(opts: LivePluginOptions = {}): HubPlugin {
     },
     cueSession(cueId: string) {
       return engine ? engine.cueSession(cueId) : null;
+    },
+    onCueDecided(listener: (cueId: string) => void) {
+      decidedListeners.push(listener);
     },
     describe() {
       const w = wrist?.status();

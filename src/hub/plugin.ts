@@ -56,6 +56,7 @@ export interface HubPlugin {
   describe?(): Omit<PluginInfo, "name" | "prefixes">;
   liveSession?(): { id: number; since: number } | null; // the live plugin: the live coaching session now, null while off (cue pushes check it at send time)
   cueSession?(cueId: string): number | null; // the live plugin: the session a cue was decided in
+  onCueDecided?(listener: (cueId: string) => void): void; // the live plugin: called as each cue is decided (cue pushes note a pause then)
   stop?(): void;
 }
 

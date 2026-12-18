@@ -62,6 +62,7 @@ export interface EngineOptions {
   settings?: EngineSettings | null; // conversation settings (src/hub/settings.ts); absent: no setting on recaps
   // French: the class schedule (COACH_FR_CLASS) and the wearer's setting marks, for the usual French.
   french?: { classSlot?: ClassSlot; marks?: () => Record<string, FrenchSetting> } | null;
+  onCueDecided?: (cueId: string) => void; // each cue as it is decided, before its Bee to-do is made (cue pushes)
 }
 
 // What the engine asks of the conversation settings (src/hub/settings.ts SettingsBook).
@@ -337,6 +338,11 @@ export class LiveEngine {
     w.nudges.sent++;
     const id = newId("ndg", now);
     this.noteCueSession(id, sessionId);
+    try {
+      this.o.onCueDecided?.(id);
+    } catch (err) {
+      this.log("live.cue-decided.failed", { id, error: String((err as Error)?.message ?? err) });
+    }
     const text = nudgeText(e);
     const hops = { spokenAt: Math.round(line.endAt), beeAt: line.beeAt, detectedAt: now };
     void this.o.wrist.send({ kind: "nudge", refId: id, text: maskOut(text, "screen") }).then((r) => {

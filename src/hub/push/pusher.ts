@@ -2,7 +2,8 @@
 // every registered Watch and iPhone as an APNs alert whose body is the cue text, word for word
 // without the "[coach] " tag the Bee to-do carries.
 // Nothing else: a skipped cue sends nothing, live coaching off sends nothing (the engine decides no
-// cue), a pause or a track switched off holds the push back. The body carries only the cue text
+// cue), a pause or a track switched off holds the push back. A cue decided while cues are paused is
+// dropped for good: never sent after the pause ends, even when its Bee to-do finishes later. The body carries only the cue text
 // (masked like any screen), its track and the cue id; never transcript text, other speakers' words
 // or Bee ids. An answer of 410 (Unregistered) removes that device; any other failure keeps it.
 import { maskOut } from "../mask.js";
@@ -45,6 +46,9 @@ export interface PushOptions {
   concurrency?: number; // tests; default PUSH_CONCURRENCY
 }
 
+/** How many recent cue ids are remembered as decided while paused. */
+const PAUSED_CUES_KEPT = 200;
+
 export interface CueToPush {
   id: string;
   rule: string;
@@ -59,6 +63,8 @@ export class CuePusher {
   // Waiting requests. Each is woken with true when a slot is handed to it, false at close.
   private queues: Record<Priority, ((handed: boolean) => void)[]> = { first: [], retry: [] };
   private closed = false;
+  // Cues decided while cues were paused: dropped for good (oldest forgotten past PAUSED_CUES_KEPT).
+  private pausedAtDecision = new Set<string>();
   constructor(private o: PushOptions) {}
 
   private session(): LiveSession {
@@ -73,6 +79,16 @@ export class CuePusher {
   close() {
     this.closed = true;
     for (const q of Object.values(this.queues)) q.splice(0).forEach((go) => go(false));
+  }
+
+  /**
+   * The engine decided a cue (called at the decision, before its Bee to-do is made). Decided while
+   * cues are paused, it is never pushed, even when its to-do finishes after the pause ends.
+   */
+  decided(cueId: string) {
+    if (!this.o.prefs.paused(this.o.clock())) return;
+    this.pausedAtDecision.add(cueId);
+    if (this.pausedAtDecision.size > PAUSED_CUES_KEPT) this.pausedAtDecision.delete(this.pausedAtDecision.values().next().value!);
   }
 
   /** Runs one request now, or once a slot frees up (first requests before retries); false when the queue is full. */
@@ -107,7 +123,7 @@ export class CuePusher {
     const track = trackOf(n.rule);
     const targets = devices.all().map((d) => d.id);
     if (this.closed || !sender || targets.length === 0) return;
-    if (prefs.paused(this.o.clock())) return void this.o.log("push.held", { cueId: n.id, track, why: "paused" });
+    if (prefs.paused(this.o.clock()) || this.pausedAtDecision.delete(n.id)) return void this.o.log("push.held", { cueId: n.id, track, why: "paused" });
     if (!prefs.prefs.tracks[track]) return void this.o.log("push.held", { cueId: n.id, track, why: "track-off" });
     // A cue belongs to the live coaching session it was decided in: off since then (expired, or
     // off and on again), it is not pushed, now or later.
